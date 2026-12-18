@@ -20,8 +20,8 @@ jobs:
         shell: pwsh
         run: |
           $urls = @(
-            "https://www.steinberg.net/asiosdk",
-            "https://download.steinberg.net/sdk_downloads/asiosdk_2.3.3_2019-06-14.zip"
+            "https://download.steinberg.net/sdk_downloads/asiosdk_2.3.3_2019-06-14.zip",
+            "https://www.steinberg.net/asiosdk"
           )
           $root = ""
           foreach ($u in $urls) {
@@ -33,6 +33,15 @@ jobs:
             } catch { Write-Host "ASIO SDK not available from $u : $_" }
           }
           if (-not $root) { Write-Host "::warning::ASIO SDK could not be downloaded - standalone built without ASIO" }
+          else {
+            # SDK >= 2.3.4 declares ASIOInt32 as a fixed-width int; JUCE passes 'long'.
+            # Both are 32-bit on Windows (identical ABI), so restore 'long' for JUCE.
+            Get-ChildItem -Path (Join-Path $root "common") -Filter *.h | ForEach-Object {
+              $t = Get-Content $_.FullName -Raw
+              $n = [regex]::Replace($t, 'typedef\s+[^;\r\n]+?\s+ASIOInt32\s*;', 'typedef long ASIOInt32;')
+              if ($n -ne $t) { Set-Content -Path $_.FullName -Value $n -NoNewline; Write-Host "Patched ASIOInt32 in $($_.Name)" }
+            }
+          }
           "dir=$root" >> $env:GITHUB_OUTPUT
 
       - name: Configure
