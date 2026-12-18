@@ -1,3 +1,5 @@
+// QualiaEQ - Copyright (C) 2026 Carlos Nascimento, Qualia Audio Lab
+// SPDX-License-Identifier: AGPL-3.0-only (with additional terms: see NOTICE.md)
 #include "Design.h"
 #include "../../third_party/pocketfft/pocketfft_hdronly.h"
 #include <algorithm>
@@ -232,8 +234,16 @@ DesignResult designMinimumPhase (const NetCurve& n, double fs, double infrasonic
     std::vector<double> tailFrom (N + 1, 0.0);
     for (size_t i = N; i-- > 0;) tailFrom[i] = tailFrom[i + 1] + h[i] * h[i];
 
+    // The discarded tail must be negligible both overall and against the quietest part of the
+    // audio band (curves with large ultrasonic gain otherwise under-resolve the bass region).
+    // By Parseval, the mean spectral error power equals the tail energy (per bin, with H in the
+    // FFT scaling below), so 1e-11 * min|H|^2 keeps the error well under 0.001 dB.
+    double minMag = 1e300;
+    for (double hz = 20.0; hz <= std::min (20000.0, 0.45 * fs); hz *= 1.02)
+        minMag = std::min (minMag, targetMagnitude (n, hz, infrasonicHz));
+    const double limit = std::min (total * 1e-12, minMag * minMag * 1e-11);
     size_t L = 64;
-    while (L < N / 2 && tailFrom[L] > total * 1e-12) L <<= 1;
+    while (L < N / 2 && tailFrom[L] > limit) L <<= 1;
 
     res.tailDb = 10.0 * std::log10 (std::max (1e-300, tailFrom[L] / total));
     res.fftSize = (int) N;

@@ -1,3 +1,5 @@
+// QualiaEQ - Copyright (C) 2026 Carlos Nascimento, Qualia Audio Lab
+// SPDX-License-Identifier: AGPL-3.0-only (with additional terms: see NOTICE.md)
 // Offline accuracy check: every library curve (as decode from Flat and as encode),
 // at several sample rates. Compares realised FIR magnitude with the exact analog curve.
 #include "../src/dsp/Design.h"

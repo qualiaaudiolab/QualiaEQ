@@ -1,3 +1,5 @@
+// QualiaEQ - Copyright (C) 2026 Carlos Nascimento, Qualia Audio Lab
+// SPDX-License-Identifier: AGPL-3.0-only (with additional terms: see NOTICE.md)
 // QualiaEQ - time-constant curve definitions
 // Every curve is described as a PLAYBACK equalisation, i.e. what a correctly
 // set-up reproducer applies to the signal coming off the medium.

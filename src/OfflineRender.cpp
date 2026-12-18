@@ -1,3 +1,5 @@
+// QualiaEQ - Copyright (C) 2026 Carlos Nascimento, Qualia Audio Lab
+// SPDX-License-Identifier: AGPL-3.0-only (with additional terms: see NOTICE.md)
 #include "OfflineRender.h"
 #include "dsp/Convolver.h"
 

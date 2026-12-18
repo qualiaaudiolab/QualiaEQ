@@ -1,3 +1,5 @@
+// QualiaEQ - Copyright (C) 2026 Carlos Nascimento, Qualia Audio Lab
+// SPDX-License-Identifier: AGPL-3.0-only (with additional terms: see NOTICE.md)
 // QualiaEQ - uniformly partitioned overlap-save convolver.
 // Latency = block size B. All heavy setup (IR spectra) is done in the constructor,
 // which is meant to run off the audio thread.

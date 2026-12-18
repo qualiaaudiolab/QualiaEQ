@@ -1,3 +1,5 @@
+// QualiaEQ - Copyright (C) 2026 Carlos Nascimento, Qualia Audio Lab
+// SPDX-License-Identifier: AGPL-3.0-only (with additional terms: see NOTICE.md)
 #include "Curves.h"
 #include <cstdio>
 
@@ -17,7 +19,8 @@ namespace
         const auto none = RefMode::None;
         const auto k1   = RefMode::At1kHz;
 
-        // ORDER IS PART OF THE SAVED STATE FORMAT. Only append before "Custom".
+        // Saved state stores the curve tag (not only the index), so the order can change between versions.
+        // Tags must stay stable.
         std::vector<Curve> c {
             { "Flat", "Flat (no EQ)", {}, none, "No equalisation.", "Flat" },
 
@@ -57,21 +60,29 @@ namespace
             { "78 rpm", "CCIR 78 (350N-10.5)", { N (450), P (50) }, k1, "1952-1955.", "CCIR78" },
             { "78 rpm", "IEC N78 (350A-10.5)", { Z (450), P (3180), P (50) }, k1, "1955 onward.", "IEC-N78" },
 
-            // ---- Reel-to-reel ---- (playback EQ relative to flux-flat reproduction)
-            { "Reel-to-reel tape", "NAB / IEC2 15 ips (3180/50 us)", { Z (50), C (3180) }, k1, "", "NAB15ips" },
-            { "Reel-to-reel tape", "NAB / IEC2 7.5 ips (3180/50 us)", { Z (50), C (3180) }, k1, "", "NAB7p5ips" },
-            { "Reel-to-reel tape", "NAB / IEC2 3.75 ips (3180/90 us)", { Z (90), C (3180) }, k1, "", "NAB3p75ips" },
-            { "Reel-to-reel tape", "IEC1 / CCIR 15 ips (35 us)", { Z (35) }, k1, "", "IEC15ips" },
-            { "Reel-to-reel tape", "IEC1 / CCIR 7.5 ips (70 us)", { Z (70) }, k1, "", "IEC7p5ips" },
-            { "Reel-to-reel tape", "CCIR 7.5 ips pre-1966 (100 us)", { Z (100) }, k1, "", "CCIR7p5ips-old" },
-            { "Reel-to-reel tape", "AES / IEC2 30 ips (17.5 us)", { Z (17.5) }, k1, "", "AES30ips" },
-            { "Reel-to-reel tape", "NagraMaster 15 ips (3180/13.5 us)", { Z (13.5), C (3180) }, k1, "", "NagraMaster15" },
+            // ---- Reel-to-reel ---- (playback EQ relative to flux-flat reproduction; values per IASA TC-04 5.4.10)
+            { "Reel-to-reel tape", "AES / IEC2 30 ips (17.5 us)", { Z (17.5) }, k1, "1981, current.", "AES30ips" },
+            { "Reel-to-reel tape", "CCIR / IEC1 30 ips (35 us)", { Z (35) }, k1, "1953-1966 / 1968.", "CCIR30ips" },
+            { "Reel-to-reel tape", "IEC1 / CCIR 15 ips (35 us)", { Z (35) }, k1, "1968, current.", "IEC15ips" },
+            { "Reel-to-reel tape", "NAB / EIA 15 ips (3180/50 us)", { Z (50), C (3180) }, k1, "1953, current.", "NAB15ips" },
+            { "Reel-to-reel tape", "NagraMaster 15 ips US (13.5 us)", { Z (13.5) }, k1, "NagraMaster, US version.", "NagraMaster15" },
+            { "Reel-to-reel tape", "IEC1 / CCIR 7.5 ips (70 us)", { Z (70) }, k1, "1968, current.", "IEC7p5ips" },
+            { "Reel-to-reel tape", "IEC2 / NAB 7.5 ips (3180/50 us)", { Z (50), C (3180) }, k1, "1965, current.", "NAB7p5ips" },
+            { "Reel-to-reel tape", "Ampex home 7.5 ips (50 us)", { Z (50) }, k1, "1967 (EIA proposal).", "Ampex7p5ips" },
+            { "Reel-to-reel tape", "CCIR 7.5 ips pre-1966 (100 us)", { Z (100) }, k1, "Up to 1966-68.", "CCIR7p5ips-old" },
+            { "Reel-to-reel tape", "IEC2 / NAB 3.75 ips (3180/90 us)", { Z (90), C (3180) }, k1, "1968, current.", "NAB3p75ips" },
+            { "Reel-to-reel tape", "IEC 3.75 ips 1962-68 (3180/140 us)", { Z (140), C (3180) }, k1, "", "IEC3p75ips-1962" },
             { "Reel-to-reel tape", "DIN 3.75 ips 1962 (3180/120 us)", { Z (120), C (3180) }, k1, "", "DIN3p75ips" },
-            { "Reel-to-reel tape", "IEC 3.75 ips 1962-68 (3180/140 us)", { Z (140), C (3180) }, k1, "", "IEC3p75ips" },
+            { "Reel-to-reel tape", "DIN 3.75 ips 1955-61 (200 us)", { Z (200) }, k1, "", "DIN3p75ips-1955" },
+            { "Reel-to-reel tape", "Ampex 3.75 ips 1953-58 (3180/200 us)", { Z (200), C (3180) }, k1, "", "Ampex3p75ips" },
+            { "Reel-to-reel tape", "Ampex home 3.75 ips (100 us)", { Z (100) }, k1, "1967 (EIA proposal).", "Ampex3p75ips-home" },
+            { "Reel-to-reel tape", "IEC / DIN 1.875 ips (3180/120 us)", { Z (120), C (3180) }, k1, "1971, current.", "IEC1p875ips" },
+            { "Reel-to-reel tape", "IEC / DIN 1.875 ips 1966-71 (1590/120 us)", { Z (120), C (1590) }, k1, "", "IEC1p875ips-1966" },
 
             // ---- Cassette ----
-            { "Cassette", "Cassette Type I (3180/120 us)", { Z (120), C (3180) }, k1, "", "CassTypeI" },
-            { "Cassette", "Cassette Type II / IV (3180/70 us)", { Z (70), C (3180) }, k1, "", "CassTypeII" },
+            { "Cassette", "Cassette Type I (3180/120 us)", { Z (120), C (3180) }, k1, "IEC 1974, current.", "CassTypeI" },
+            { "Cassette", "Cassette Type I DIN 1968-74 (1590/120 us)", { Z (120), C (1590) }, k1, "", "CassTypeI-DIN" },
+            { "Cassette", "Cassette Type II / IV (3180/70 us)", { Z (70), C (3180) }, k1, "1970, current.", "CassTypeII" },
 
             // ---- Custom (always last) ----
             { "Custom", "Custom", {}, none, "User-defined time constants.", "Custom" },

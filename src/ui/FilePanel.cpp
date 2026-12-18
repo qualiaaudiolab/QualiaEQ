@@ -1,3 +1,5 @@
+// QualiaEQ - Copyright (C) 2026 Carlos Nascimento, Qualia Audio Lab
+// SPDX-License-Identifier: AGPL-3.0-only (with additional terms: see NOTICE.md)
 #include "FilePanel.h"
 
 namespace qeq::ui
@@ -567,6 +569,12 @@ void FilePanel::startRender()
     processButton.setButtonText ("CANCEL");
     status.setColour (juce::Label::textColourId, laf.pal().textDim);
     status.setText ("Processing at " + juce::String (info.sampleRate / 1000.0, 1) + " kHz -> " + out.getFileName(), juce::dontSendNotification);
+    if (proc.apvts.getRawParameterValue ("bypass")->load() > 0.5f)
+    {
+        status.setColour (juce::Label::textColourId, laf.pal().warn);
+        status.setText ("Note: BYPASS only affects monitoring - the file is processed with the selected curves. -> " + out.getFileName(),
+                        juce::dontSendNotification);
+    }
 }
 
 void FilePanel::tick()

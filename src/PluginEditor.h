@@ -1,3 +1,5 @@
+// QualiaEQ - Copyright (C) 2026 Carlos Nascimento, Qualia Audio Lab
+// SPDX-License-Identifier: AGPL-3.0-only (with additional terms: see NOTICE.md)
 // QualiaEQ - editor
 #pragma once
 #include <JuceHeader.h>
@@ -73,6 +75,32 @@ namespace ui
     };
 }
 
+namespace ui
+{
+    // Transparent clickable area (logo/title -> About)
+    class HeaderLink : public juce::Button
+    {
+    public:
+        HeaderLink() : juce::Button ("About") { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+        void paintButton (juce::Graphics&, bool, bool) override {}
+    };
+
+    class AboutOverlay : public juce::Component
+    {
+    public:
+        explicit AboutOverlay (QualiaLookAndFeel&);
+        void paint (juce::Graphics&) override;
+        void resized() override;
+        void mouseDown (const juce::MouseEvent& e) override { if (! card().contains (e.position)) setVisible (false); }
+        bool keyPressed (const juce::KeyPress& k) override { if (k == juce::KeyPress::escapeKey) { setVisible (false); return true; } return false; }
+    private:
+        juce::Rectangle<float> card() const;
+        QualiaLookAndFeel& laf;
+        juce::HyperlinkButton repoLink;
+        juce::TextButton closeButton { "CLOSE" };
+    };
+}
+
 class QualiaEQEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
@@ -126,6 +154,8 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> infraAtt, gainAtt;
 
     std::unique_ptr<ui::FilePanel> filePanel; // standalone only
+    ui::HeaderLink aboutLink;
+    ui::AboutOverlay about { laf };
     juce::TooltipWindow tooltips { this, 600 };
     int lastVersion = -1;
 

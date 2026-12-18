@@ -1,3 +1,5 @@
+// QualiaEQ - Copyright (C) 2026 Carlos Nascimento, Qualia Audio Lab
+// SPDX-License-Identifier: AGPL-3.0-only (with additional terms: see NOTICE.md)
 // Development tool: renders the editor to PNG files without a host.
 // usage: qeq_snapshot <outdir> [applied wanted fs]
 #include <JuceHeader.h>
@@ -156,6 +158,36 @@ static int selfTest()
     p->setLowLatency (false);
     check ("back to normal latency", p->getLatencySamples() == B ? 0.0 : 1.0);
 
+    // curve changed while audio is stopped: the very first block after resuming must use the new curve
+    {
+        setChoice ("wanted", 2); // FM 50 us
+        juce::Thread::sleep (800); // design done, no audio processed
+        const auto irS = designMinimumPhase (p->getSnapshot()->net, fs, p->getSnapshot()->infrasonicHz).ir;
+        const int Bs = p->getLatencySamples();
+        run (1, 0, (int) irS.size() + 4 * Bs, L, R);
+        double dS = 0;
+        for (size_t i = 0; i < L.size(); ++i)
+        {
+            const double want = i >= (size_t) Bs && i - (size_t) Bs < irS.size() ? irS[i - (size_t) Bs] : 0.0;
+            dS = std::max (dS, (double) std::abs (L[i] - want));
+        }
+        check ("change while stopped: new curve from sample 0", dS);
+        setChoice ("wanted", 5);
+        juce::Thread::sleep (800);
+    }
+
+    // state round trip by tag
+    {
+        setChoice ("applied", 5); setChoice ("wanted", customCurveIndex() - 2);
+        juce::MemoryBlock mb; p->getStateInformation (mb);
+        setChoice ("applied", 0); setChoice ("wanted", 1);
+        p->setStateInformation (mb.getData(), (int) mb.getSize());
+        const int a = (int) p->apvts.getRawParameterValue ("applied")->load(), w = (int) p->apvts.getRawParameterValue ("wanted")->load();
+        check ("state round trip (curves by tag)", a == 5 && w == customCurveIndex() - 2 ? 0.0 : 1.0);
+        setChoice ("applied", 0); setChoice ("wanted", 5);
+        juce::Thread::sleep (800);
+    }
+
     // listen L / R (monitoring only) - compare against the currently active filter
     setChoice ("mode", 0);
     {
@@ -256,6 +288,35 @@ static int selfTest()
             check ("offline: BWF history off -> source history only", rd3 && h3.contains ("T=test") && ! h3.contains ("QualiaEQ") ? 0.0 : 1.0);
         }
 
+        // edge cases: short mono 16-bit file, 4-channel file
+        {
+            auto writeTest = [&] (const juce::File& f, int ch, int n, double rate, int bits)
+            {
+                juce::AudioBuffer<float> t (ch, n);
+                juce::Random rq (3);
+                for (int c = 0; c < ch; ++c) for (int i = 0; i < n; ++i) t.setSample (c, i, 0.2f * (rq.nextFloat() * 2 - 1));
+                std::unique_ptr<juce::AudioFormatWriter> w (juce::WavAudioFormat().createWriterFor (f.createOutputStream().release(), rate, (unsigned) ch, bits, {}, 0));
+                w->writeFromAudioSampleBuffer (t, 0, n);
+            };
+            auto renderTo = [&] (const juce::File& in, OutFormat fmt) -> std::unique_ptr<juce::AudioFormatReader>
+            {
+                auto o = in.getSiblingFile (in.getFileNameWithoutExtension() + "_out.wav");
+                OfflineRenderer j (in, o, rs, fmt);
+                j.startThread();
+                while (! j.finished.load()) juce::Thread::sleep (5);
+                if (! j.ok) std::printf ("  %s\n", j.message.toRawUTF8());
+                return std::unique_ptr<juce::AudioFormatReader> (fm.createReaderFor (o));
+            };
+            auto m = dir.getChildFile ("mono.wav");
+            writeTest (m, 1, 1000, 44100.0, 16);
+            auto rm = renderTo (m, OutFormat::SameAsSource);
+            check ("offline: short mono 16-bit -> same length/format", rm && rm->numChannels == 1 && rm->lengthInSamples == 1000 && rm->bitsPerSample == 16 ? 0.0 : 1.0);
+            auto q = dir.getChildFile ("quad.wav");
+            writeTest (q, 4, 20000, 48000.0, 24);
+            auto rq4 = renderTo (q, OutFormat::SameAsSource);
+            check ("offline: 4-channel 24-bit -> 4 channels, same length", rq4 && rq4->numChannels == 4 && rq4->lengthInSamples == 20000 && rq4->bitsPerSample == 24 ? 0.0 : 1.0);
+        }
+
         // 16-bit, unique naming
         auto out2 = uniqueOutputFile (dir, name);
         OfflineRenderer job2 (src, out2, rs, OutFormat::Int16);
@@ -336,6 +397,9 @@ int main (int argc, char** argv)
                 if (tb->getButtonText() == "LIGHT" || tb->getButtonText() == "DARK") { tb->onClick(); return; }
     };
     if (light) clickTheme();
+    if (std::getenv ("QEQ_ABOUT"))
+        for (auto* c : ed->getChildren())
+            if (auto* hl = dynamic_cast<qeq::ui::HeaderLink*> (c)) hl->onClick();
     // let timers run so the snapshot and analyser are picked up
     for (int i = 0; i < 40; ++i)
     {

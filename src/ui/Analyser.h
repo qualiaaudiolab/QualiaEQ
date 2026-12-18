@@ -1,3 +1,5 @@
+// QualiaEQ - Copyright (C) 2026 Carlos Nascimento, Qualia Audio Lab
+// SPDX-License-Identifier: AGPL-3.0-only (with additional terms: see NOTICE.md)
 // QualiaEQ - FFT analyser (runs on the message thread)
 #pragma once
 #include <JuceHeader.h>

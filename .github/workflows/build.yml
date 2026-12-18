@@ -45,13 +45,16 @@ jobs:
           "dir=$root" >> $env:GITHUB_OUTPUT
 
       - name: Configure
-        run: cmake -B build -A x64 "-DQEQ_ASIO_SDK_DIR=${{ steps.asio.outputs.dir }}"
+        run: cmake -B build -A x64 -DQEQ_BUILD_SNAPSHOT=ON "-DQEQ_ASIO_SDK_DIR=${{ steps.asio.outputs.dir }}"
 
       - name: Build
-        run: cmake --build build --config Release --target QualiaEQ_VST3 QualiaEQ_Standalone qeq_verify --parallel
+        run: cmake --build build --config Release --target QualiaEQ_VST3 QualiaEQ_Standalone qeq_verify qeq_snapshot --parallel
 
       - name: Verify filter accuracy
         run: build\Release\qeq_verify.exe
+
+      - name: Processor and offline-render self-test
+        run: build\qeq_snapshot_artefacts\Release\qeq_snapshot.exe --selftest
 
       - name: Package
         shell: pwsh
@@ -62,6 +65,12 @@ jobs:
           Copy-Item "build/QualiaEQ_artefacts/Release/Standalone/QualiaEQ.exe" $out
           Copy-Item README.md $out
           Copy-Item INSTALL.txt $out
+          Copy-Item LICENSE "$out/LICENSE.txt"
+          Copy-Item NOTICE.md $out
+          Copy-Item THIRD-PARTY-NOTICES.md $out
+          New-Item -ItemType Directory -Force "$out/licenses" | Out-Null
+          Copy-Item third_party/pocketfft/LICENSE.md "$out/licenses/pocketfft-LICENSE.md"
+          Copy-Item resources/fonts/LICENSE-Inter.txt "$out/licenses/Inter-LICENSE.txt"
           Compress-Archive -Path "$out/*" -DestinationPath "dist/QualiaEQ-Windows-x64.zip" -Force
 
       - uses: actions/upload-artifact@v4

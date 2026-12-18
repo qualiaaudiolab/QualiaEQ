@@ -1,3 +1,5 @@
+// QualiaEQ - Copyright (C) 2026 Carlos Nascimento, Qualia Audio Lab
+// SPDX-License-Identifier: AGPL-3.0-only (with additional terms: see NOTICE.md)
 #include "PluginEditor.h"
 
 #ifndef QEQ_VERSION
@@ -290,6 +292,86 @@ void CustomEditor::resized()
 }
 }
 
+// ---------------------------------------------------------------- About
+namespace ui
+{
+AboutOverlay::AboutOverlay (QualiaLookAndFeel& l) : laf (l)
+{
+    repoLink.setButtonText ("github.com/qualiaaudiolab/QualiaEQ");
+    repoLink.setURL (juce::URL ("https://github.com/qualiaaudiolab/QualiaEQ"));
+    repoLink.setFont (Fonts::get().semibold (13.0f), false, juce::Justification::centredLeft);
+    addAndMakeVisible (repoLink);
+    closeButton.onClick = [this] { setVisible (false); };
+    addAndMakeVisible (closeButton);
+    setWantsKeyboardFocus (true);
+}
+
+juce::Rectangle<float> AboutOverlay::card() const
+{
+    return getLocalBounds().toFloat().withSizeKeepingCentre (620.0f, 430.0f);
+}
+
+void AboutOverlay::resized()
+{
+    auto c = card().toNearestInt().reduced (28, 24);
+    repoLink.setBounds (c.getX(), c.getY() + 104, 320, 20);
+    closeButton.setBounds (c.getRight() - 90, c.getBottom() - 28, 90, 28);
+    repoLink.setColour (juce::HyperlinkButton::textColourId, laf.pal().accentText);
+}
+
+void AboutOverlay::paint (juce::Graphics& g)
+{
+    const auto& P = laf.pal();
+    auto& F = Fonts::get();
+    g.fillAll (juce::Colours::black.withAlpha (0.55f));
+    auto cr = card();
+    g.setColour (P.panel);
+    g.fillRoundedRectangle (cr, 8.0f);
+    g.setColour (P.accent.withAlpha (0.6f));
+    g.drawRoundedRectangle (cr.reduced (0.5f), 8.0f, 1.0f);
+    repoLink.setColour (juce::HyperlinkButton::textColourId, P.accentText);
+
+    auto c = cr.reduced (28.0f, 24.0f);
+    // logo
+    const float cx = c.getX() + 22.0f, cy = c.getY() + 22.0f, s = 22.0f / 150.0f;
+    g.setColour (juce::Colour (0xff36b374)); g.fillEllipse (cx - 150 * s, cy - 150 * s, 300 * s, 300 * s);
+    g.setColour (juce::Colour (0xff231f20)); g.fillEllipse (cx - 90 * s, cy - 90 * s, 180 * s, 180 * s);
+    g.setColour (juce::Colours::white);
+    g.fillEllipse (cx - 30 * s, cy - 30 * s, 60 * s, 60 * s);
+    g.fillEllipse (cx - 30 * s, cy + 60 * s, 60 * s, 60 * s);
+
+    g.setColour (P.text);
+    g.setFont (F.semibold (24.0f));
+    g.drawText ("QualiaEQ", c.getX() + 56, c.getY() + 2, 300, 26, juce::Justification::centredLeft);
+    g.setColour (P.textDim);
+    g.setFont (F.regular (12.5f));
+    g.drawText ("Version " + juce::String (QEQ_VERSION) + juce::String::fromUTF8 ("  \xc2\xb7  time-constant equaliser"),
+                c.getX() + 57, c.getY() + 28, 400, 16, juce::Justification::centredLeft);
+
+    g.setColour (P.text);
+    g.setFont (F.semibold (14.0f));
+    g.drawText (juce::String::fromUTF8 ("\xc2\xa9 2026 Carlos Nascimento, Qualia Audio Lab"), c.getX(), c.getY() + 70, c.getWidth(), 20, juce::Justification::centredLeft);
+    g.setColour (P.textDim);
+    g.setFont (F.regular (12.0f));
+    g.drawText ("Source code:", c.getX(), c.getY() + 90, 200, 14, juce::Justification::centredLeft);
+
+    juce::AttributedString t;
+    t.setJustification (juce::Justification::topLeft);
+    t.setLineSpacing (3.0f);
+    auto add = [&] (const juce::String& txt, bool bold) { t.append (txt, bold ? F.semibold (12.5f) : F.regular (12.5f), bold ? P.text : P.textDim); };
+    add ("Licence\n", true);
+    add ("Free software under the GNU Affero General Public License v3, with additional attribution terms "
+         "(see LICENSE and NOTICE.md). Modified versions must keep the attribution \"QualiaEQ by Carlos Nascimento, "
+         "Qualia Audio Lab\" and be marked as modified. This program comes with ABSOLUTELY NO WARRANTY.\n\n", false);
+    add ("Third-party\n", true);
+    add (juce::String::fromUTF8 ("JUCE 8 (AGPLv3)  \xc2\xb7  pocketfft (BSD-3-Clause)  \xc2\xb7  Inter typeface (SIL OFL 1.1)  \xc2\xb7  "
+         "Steinberg ASIO SDK (GPLv3, standalone app). VST is a registered trademark of Steinberg Media Technologies GmbH.\n\n"), false);
+    add ("Curve data\n", true);
+    add ("IASA TC-04, Audacity 78/LP equalisation tables, microgroove.jp, richardhess.com.", false);
+    t.draw (g, juce::Rectangle<float> (c.getX(), c.getY() + 136, c.getWidth(), c.getHeight() - 176));
+}
+}
+
 // ================================================================ Editor
 QualiaEQEditor::QualiaEQEditor (QualiaEQProcessor& p) : AudioProcessorEditor (p), proc (p)
 {
@@ -307,6 +389,10 @@ QualiaEQEditor::QualiaEQEditor (QualiaEQProcessor& p) : AudioProcessorEditor (p)
 
     addAndMakeVisible (display);
     addAndMakeVisible (meters);
+    aboutLink.setTooltip ("About QualiaEQ");
+    aboutLink.onClick = [this] { about.setVisible (true); about.toFront (true); about.grabKeyboardFocus(); };
+    addAndMakeVisible (aboutLink);
+    addChildComponent (about);
 
     // channel mode segmented control
     const auto names = QualiaEQProcessor::channelModeNames();
@@ -665,7 +751,9 @@ void QualiaEQEditor::paint (juce::Graphics& g)
 void QualiaEQEditor::resized()
 {
     auto r = getLocalBounds();
+    about.setBounds (r);
     auto header = r.removeFromTop (52);
+    aboutLink.setBounds (12, 6, 250, 40);
 
     // header controls
     {

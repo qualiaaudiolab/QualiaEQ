@@ -1,3 +1,5 @@
+// QualiaEQ - Copyright (C) 2026 Carlos Nascimento, Qualia Audio Lab
+// SPDX-License-Identifier: AGPL-3.0-only (with additional terms: see NOTICE.md)
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "../third_party/pocketfft/pocketfft_hdronly.h"
@@ -320,18 +322,42 @@ void QualiaEQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     for (int ch = 0; ch < std::min (nCh, 2); ++ch)
         peakIn[(size_t) ch] = std::max (peakIn[(size_t) ch].load(), buffer.getMagnitude (ch, 0, n));
 
+    // Audio resumed after a pause (or host renders offline): a new filter must apply from the
+    // first sample, without a warm-up/crossfade that would still carry the previous curve.
+    const double nowMs = juce::Time::getMillisecondCounterHiRes();
+    const double blockMs = 1000.0 * n / std::max (1.0, currentRate.load());
+    const bool resumed = nowMs - lastBlockMs > 3.0 * blockMs + 150.0;
+    lastBlockMs = nowMs;
+    const bool switchHard = resumed || isNonRealtime();
+
     // pick up a newly designed engine
-    if (incoming == nullptr && pendingMutex.try_lock())
+    if ((incoming == nullptr || switchHard) && pendingMutex.try_lock())
     {
         if (pending != nullptr)
         {
             if (pending->snap->sampleRate == currentRate.load())
             {
-                incoming = std::move (pending);
-                warmCount = fadePos = 0;
+                if (switchHard)
+                {
+                    if (incoming) graveyard.push_back (std::move (incoming));
+                    if (! retiring) retiring = std::move (active); else graveyard.push_back (std::move (active));
+                    active = std::move (pending);
+                    warmCount = fadePos = 0;
+                }
+                else
+                {
+                    incoming = std::move (pending);
+                    warmCount = fadePos = 0;
+                }
             }
             else
                 graveyard.push_back (std::move (pending));
+        }
+        else if (switchHard && incoming != nullptr)
+        {
+            // a crossfade was interrupted by a pause: finish it immediately
+            if (! retiring) retiring = std::move (active); else graveyard.push_back (std::move (active));
+            active = std::move (incoming);
         }
         pendingMutex.unlock();
     }
@@ -518,6 +544,8 @@ void QualiaEQProcessor::getStateInformation (juce::MemoryBlock& dest)
     state.appendChild (c, nullptr);
     state.appendChild (uiState.createCopy(), nullptr);
     state.setProperty ("lowLatency", lowLatency.load(), nullptr);
+    state.setProperty ("appliedTag", juce::String (curveLibrary()[(size_t) juce::jlimit (0, customCurveIndex(), (int) pApplied->load())].tag), nullptr);
+    state.setProperty ("wantedTag", juce::String (curveLibrary()[(size_t) juce::jlimit (0, customCurveIndex(), (int) pWanted->load())].tag), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, dest);
 }
@@ -549,8 +577,24 @@ void QualiaEQProcessor::setStateInformation (const void* data, int size)
     state.removeChild (state.getChildWithName ("Custom"), nullptr);
     state.removeChild (state.getChildWithName ("UI"), nullptr);
     const bool low = (bool) state.getProperty ("lowLatency", false);
-    state.removeProperty ("lowLatency", nullptr);
+    const juce::String appliedTag = state.getProperty ("appliedTag", {}), wantedTag = state.getProperty ("wantedTag", {});
+    for (auto id : { "lowLatency", "appliedTag", "wantedTag" }) state.removeProperty (id, nullptr);
     apvts.replaceState (state);
+    // map curves by tag, so presets can be added or reordered in later versions
+    auto byTag = [this] (const char* paramId, const juce::String& tag)
+    {
+        if (tag.isEmpty()) return;
+        const auto& lib = curveLibrary();
+        for (int i = 0; i < (int) lib.size(); ++i)
+            if (tag == juce::String (lib[(size_t) i].tag))
+            {
+                auto* prm = apvts.getParameter (paramId);
+                prm->setValueNotifyingHost (prm->convertTo0to1 ((float) i));
+                return;
+            }
+    };
+    byTag ("applied", appliedTag);
+    byTag ("wanted", wantedTag);
     setLowLatency (low);
     requestDesign();
 }

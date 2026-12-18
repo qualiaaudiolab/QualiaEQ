@@ -12,3 +12,8 @@ Quick start
   De-emphasise a CD rip:   "Signal already decoded with" = Flat
                            "Correct playback curve"      = CD / DAT emphasis 50/15 us
   Hover over the graph to convert any frequency to a time constant (f = 159155 / tau_us).
+
+Licence
+  QualiaEQ (C) 2026 Carlos Nascimento, Qualia Audio Lab. Free software under the GNU AGPLv3 with
+  additional attribution terms - see LICENSE.txt, NOTICE.md and THIRD-PARTY-NOTICES.md.
+  Source code: https://github.com/qualiaaudiolab/QualiaEQ

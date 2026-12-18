@@ -1,3 +1,5 @@
+// QualiaEQ - Copyright (C) 2026 Carlos Nascimento, Qualia Audio Lab
+// SPDX-License-Identifier: AGPL-3.0-only (with additional terms: see NOTICE.md)
 // QualiaEQ - audio processor
 #pragma once
 #include <JuceHeader.h>
@@ -190,6 +192,7 @@ private:
 
     // processing state
     int warmCount = 0, fadePos = 0;
+    double lastBlockMs = 0.0;
     static constexpr int fadeLen = 2048;
     juce::AudioBuffer<float> work, workNew, delayBuf;
     int delayPos = 0, bypassPos = 0;

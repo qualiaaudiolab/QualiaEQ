@@ -5,7 +5,7 @@ CD/DAT emphasis, FM, RIAA, pre-RIAA phono, 78 rpm, reel-to-reel tape and cassett
 The curves are realised as minimum-phase FIR filters that match the exact analog transfer function to
 better than **0.001 dB** from 20 Hz to 20 kHz at every supported sample rate.
 
-By Qualia Audio Lab.
+By Carlos Nascimento, Qualia Audio Lab. Free and open source (AGPLv3, see *Licence* below).
 
 ---
 
@@ -115,6 +115,7 @@ The standalone `QualiaEQ.exe` does real-time processing like the plugin (live in
 - Changing the curve while audio is running crossfades to the new filter without clicks.
 
 `qeq_verify` (built and run by CI) checks every curve, both directions, at 44.1/48/96/192 kHz.
+Worst case at release: 0.00046 dB (20 Hz – 20 kHz), which is the infrasonic limit acting at 20 Hz.
 
 ## Install (Windows)
 
@@ -125,45 +126,61 @@ The standalone `QualiaEQ.exe` does real-time processing like the plugin (live in
 
 `QualiaEQ.exe` is a standalone version for quick tests without a host.
 
-## Preset curves (playback time constants)
+## Preset curves (playback equalisation)
 
-| Group | Curve | Time constants |
-|---|---|---|
-| Digital / FM | CD / DAT emphasis | 50 / 15 µs |
-| | FM Europe / USA / Dolby FM | 50 µs / 75 µs / 25 µs |
-| RIAA | RIAA (1954) | 3180 / 318 / 75 µs |
-| | RIAA + Neumann | + 3.18 µs |
-| | IEC RIAA (1976) | + 7950 µs rumble filter |
-| Pre-RIAA LP / 45 | Columbia LP (500C-16) | 1590 / 318 / 100 µs |
-| | NAB 1949 / Orthacoustic (500B-16) | 3180 / 318 / 100 µs |
-| | NAB 1942 (500N-16) | — / 318 / 100 µs |
-| | AES 1951 (400N-12) | — / 398 / 63.7 µs |
-| | RCA Old Orthophonic (500N-13.7) | — / 318 / 75 µs |
-| | RCA 45 (800N-13.7) | — / 200 / 75 µs |
-| | Decca ffrr LP #1 / 78 (500N-0) | — / 318 / — |
-| | Decca ffrr LP #2 (500N-10.5) | — / 318 / 50 µs |
-| | London LP (500C-10.5) | 1590 / 318 / 50 µs |
-| | Teldec (500R-11) | 3180 / 318 / 50 µs |
-| 78 rpm | European 78 (250N-0) | — / 636.6 / — |
-| | Blumlein 300 (300N-0) | — / 530.5 / — |
-| | Columbia 78 (300N-16) | — / 530.5 / 100 µs |
-| | Old RCA 78 (800N-8) | — / 199 / 36.7 µs |
-| | Decca 78 ffrr (300N-5.5) | — / 530.5 / 25 µs |
-| | CCIR 78 (350N-10.5) | — / 450 / 50 µs |
-| | IEC N78 (350A-10.5) | 3180 / 450 / 50 µs |
-| Tape | NAB / IEC2 15 & 7.5 ips | 3180 / 50 µs |
-| | NAB / IEC2 3.75 ips | 3180 / 90 µs |
-| | IEC1 / CCIR 15 ips | ∞ / 35 µs |
-| | IEC1 / CCIR 7.5 ips | ∞ / 70 µs |
-| | CCIR 7.5 ips pre-1966 | ∞ / 100 µs |
-| | AES / IEC2 30 ips | ∞ / 17.5 µs |
-| | NagraMaster 15 ips | 3180 / 13.5 µs |
-| | DIN 3.75 ips (1962) | 3180 / 120 µs |
-| | IEC 3.75 ips (1962–68) | 3180 / 140 µs |
-| Cassette | Type I | 3180 / 120 µs |
-| | Type II / IV | 3180 / 70 µs |
+| Group | Curve | Playback sections (time constants) | 0 dB at | Filename tag | Notes |
+|---|---|---|---|---|---|
+| Flat | Flat (no EQ) | — | DC | `Flat` | No equalisation. |
+| Digital emphasis / FM | CD / DAT emphasis 50/15 us | rise 15 µs, fall 50 µs | DC | `CDemph5015` | Red Book / IEC 60908 and AES3/DAT emphasis. Playback = de-emphasis. |
+| Digital emphasis / FM | FM 50 us (Europe) | fall 50 µs | DC | `FM50` | Broadcast FM de-emphasis. |
+| Digital emphasis / FM | FM 75 us (USA / Japan) | fall 75 µs | DC | `FM75` | Broadcast FM de-emphasis. |
+| Digital emphasis / FM | Dolby FM 25 us | fall 25 µs | DC | `DolbyFM25` | Fixed 25 us emphasis used with Dolby B FM. Does NOT decode Dolby B companding. |
+| RIAA | RIAA (1954) | rise 318 µs, fall 3180 µs, fall 75 µs | 1 kHz | `RIAA` | 3180 / 318 / 75 us. |
+| RIAA | RIAA + Neumann 3.18 us | rise 318 µs, fall 3180 µs, fall 75 µs, rise 3.18 µs | 1 kHz | `RIAA-Neumann` | RIAA with the cutting-amp 50 kHz pole compensated. |
+| RIAA | IEC RIAA (1976, 7950 us) | rise 318 µs, fall 3180 µs, fall 75 µs, bass cut 7950 µs | 1 kHz | `RIAA-IEC` | RIAA with the IEC 60098 amendment 20 Hz rumble high-pass. |
+| Pre-RIAA LP / 45 | Columbia LP (500C-16) | rise 318 µs, fall 1590 µs, fall 100 µs | 1 kHz | `ColumbiaLP` | 1948-1956. |
+| Pre-RIAA LP / 45 | NAB 1949 / Orthacoustic (500B-16) | rise 318 µs, fall 3180 µs, fall 100 µs | 1 kHz | `NAB1949` | 1949-1958. |
+| Pre-RIAA LP / 45 | NAB 1942 (500N-16) | no-shelf bass 318 µs, fall 100 µs | 1 kHz | `NAB1942` | 1942-1949. |
+| Pre-RIAA LP / 45 | AES 1951 (400N-12) | no-shelf bass 397.9 µs, fall 63.66 µs | 1 kHz | `AES1951` | 1951-1958. |
+| Pre-RIAA LP / 45 | RCA Old Orthophonic (500N-13.7) | no-shelf bass 318 µs, fall 75 µs | 1 kHz | `RCAoldOrtho` | 1947-1952. |
+| Pre-RIAA LP / 45 | RCA 45 (800N-13.7) | no-shelf bass 200 µs, fall 75 µs | 1 kHz | `RCA45` | 1947-1952. |
+| Pre-RIAA LP / 45 | Decca ffrr LP #1 / 78 (500N-0) | no-shelf bass 318 µs | 1 kHz | `ffrrLP1` | c.1950-1952; also many 78s. |
+| Pre-RIAA LP / 45 | Decca ffrr LP #2 (500N-10.5) | no-shelf bass 318 µs, fall 50 µs | 1 kHz | `ffrrLP2` | c.1952-1957. |
+| Pre-RIAA LP / 45 | London LP (500C-10.5) | rise 318 µs, fall 1590 µs, fall 50 µs | 1 kHz | `LondonLP` | 1949-1956. |
+| Pre-RIAA LP / 45 | Teldec (500R-11) | rise 318 µs, fall 3180 µs, fall 50 µs | 1 kHz | `Teldec` | 1955-c.1962. |
+| 78 rpm | European 78 (250N-0) | no-shelf bass 636.6 µs | 1 kHz | `Euro78` | 1926-1946. |
+| 78 rpm | Blumlein 300 (300N-0) | no-shelf bass 530.5 µs | 1 kHz | `Blumlein300` | 1926-1946. |
+| 78 rpm | Columbia 78 (300N-16) | no-shelf bass 530.5 µs, fall 100 µs | 1 kHz | `Columbia78` | 1938-1948. |
+| 78 rpm | Old RCA 78 (800N-8) | no-shelf bass 199 µs, fall 36.7 µs | 1 kHz | `OldRCA78` | 1941-1947. |
+| 78 rpm | Decca 78 ffrr (300N-5.5) | no-shelf bass 530.5 µs, fall 25 µs | 1 kHz | `Decca78` | 1944-1956. |
+| 78 rpm | CCIR 78 (350N-10.5) | no-shelf bass 450 µs, fall 50 µs | 1 kHz | `CCIR78` | 1952-1955. |
+| 78 rpm | IEC N78 (350A-10.5) | rise 450 µs, fall 3180 µs, fall 50 µs | 1 kHz | `IEC-N78` | 1955 onward. |
+| Reel-to-reel tape | AES / IEC2 30 ips (17.5 us) | rise 17.5 µs | 1 kHz | `AES30ips` | 1981, current. |
+| Reel-to-reel tape | CCIR / IEC1 30 ips (35 us) | rise 35 µs | 1 kHz | `CCIR30ips` | 1953-1966 / 1968. |
+| Reel-to-reel tape | IEC1 / CCIR 15 ips (35 us) | rise 35 µs | 1 kHz | `IEC15ips` | 1968, current. |
+| Reel-to-reel tape | NAB / EIA 15 ips (3180/50 us) | rise 50 µs, bass cut 3180 µs | 1 kHz | `NAB15ips` | 1953, current. |
+| Reel-to-reel tape | NagraMaster 15 ips US (13.5 us) | rise 13.5 µs | 1 kHz | `NagraMaster15` | NagraMaster, US version. |
+| Reel-to-reel tape | IEC1 / CCIR 7.5 ips (70 us) | rise 70 µs | 1 kHz | `IEC7p5ips` | 1968, current. |
+| Reel-to-reel tape | IEC2 / NAB 7.5 ips (3180/50 us) | rise 50 µs, bass cut 3180 µs | 1 kHz | `NAB7p5ips` | 1965, current. |
+| Reel-to-reel tape | Ampex home 7.5 ips (50 us) | rise 50 µs | 1 kHz | `Ampex7p5ips` | 1967 (EIA proposal). |
+| Reel-to-reel tape | CCIR 7.5 ips pre-1966 (100 us) | rise 100 µs | 1 kHz | `CCIR7p5ips-old` | Up to 1966-68. |
+| Reel-to-reel tape | IEC2 / NAB 3.75 ips (3180/90 us) | rise 90 µs, bass cut 3180 µs | 1 kHz | `NAB3p75ips` | 1968, current. |
+| Reel-to-reel tape | IEC 3.75 ips 1962-68 (3180/140 us) | rise 140 µs, bass cut 3180 µs | 1 kHz | `IEC3p75ips-1962` |  |
+| Reel-to-reel tape | DIN 3.75 ips 1962 (3180/120 us) | rise 120 µs, bass cut 3180 µs | 1 kHz | `DIN3p75ips` |  |
+| Reel-to-reel tape | DIN 3.75 ips 1955-61 (200 us) | rise 200 µs | 1 kHz | `DIN3p75ips-1955` |  |
+| Reel-to-reel tape | Ampex 3.75 ips 1953-58 (3180/200 us) | rise 200 µs, bass cut 3180 µs | 1 kHz | `Ampex3p75ips` |  |
+| Reel-to-reel tape | Ampex home 3.75 ips (100 us) | rise 100 µs | 1 kHz | `Ampex3p75ips-home` | 1967 (EIA proposal). |
+| Reel-to-reel tape | IEC / DIN 1.875 ips (3180/120 us) | rise 120 µs, bass cut 3180 µs | 1 kHz | `IEC1p875ips` | 1971, current. |
+| Reel-to-reel tape | IEC / DIN 1.875 ips 1966-71 (1590/120 us) | rise 120 µs, bass cut 1590 µs | 1 kHz | `IEC1p875ips-1966` |  |
+| Cassette | Cassette Type I (3180/120 us) | rise 120 µs, bass cut 3180 µs | 1 kHz | `CassTypeI` | IEC 1974, current. |
+| Cassette | Cassette Type I DIN 1968-74 (1590/120 us) | rise 120 µs, bass cut 1590 µs | 1 kHz | `CassTypeI-DIN` |  |
+| Cassette | Cassette Type II / IV (3180/70 us) | rise 70 µs, bass cut 3180 µs | 1 kHz | `CassTypeII` | 1970, current. |
 
-"—" = no shelf (bass rises without limit, bounded by the infrasonic limit). Tape curves are expressed
+Section types: *rise* = +6 dB/oct above the corner (zero), *fall* = −6 dB/oct above the corner (pole),
+*no-shelf bass* = bass keeps rising below the corner (pre-RIAA "N" turnover, bounded by the infrasonic limit),
+*bass cut* = −6 dB/oct below the corner.
+
+Tape curves are expressed
 relative to flux-flat reproduction. Converting between two tape standards is therefore exact; the
 absolute head/playback-amplifier response is not modelled.
 
@@ -186,8 +203,27 @@ build\Release\qeq_verify.exe
 
 Pushing a tag `v*` builds the Windows release zip with GitHub Actions and attaches it to a GitHub Release.
 
+## Licence, attribution and citation
+
+QualiaEQ — Copyright (C) 2026 Carlos Nascimento, Qualia Audio Lab.
+
+QualiaEQ is free and open-source software under the **GNU Affero General Public License v3** (`LICENSE`), with
+additional terms under section 7 (`NOTICE.md`):
+
+- Copies and modified versions must keep the attribution **"QualiaEQ by Carlos Nascimento, Qualia Audio Lab"**
+  and a link to this repository, in the About box and the documentation.
+- Modified versions must be marked as modified and must not be presented as an original QualiaEQ release.
+- The names "Qualia Audio Lab" / "QualiaEQ" and the logo may not be used to promote modified versions.
+
+Under the AGPLv3, anyone who distributes the program, modified or not, must also make the corresponding
+source code available under the same licence.
+
+To cite QualiaEQ: *Nascimento, C. (2026). QualiaEQ: time-constant equaliser for audio transfer and
+restoration. Qualia Audio Lab. https://github.com/qualiaaudiolab/QualiaEQ*
+
+Feedback, bug reports and curve corrections are welcome through GitHub Issues.
+
 ## Third-party
 
-- JUCE 8 (AGPLv3 / commercial): https://juce.com
-- pocketfft (BSD-3-Clause), `third_party/pocketfft`
-- Inter typeface (SIL OFL 1.1), `resources/fonts`
+See `THIRD-PARTY-NOTICES.md`: JUCE 8 (AGPLv3), pocketfft (BSD-3-Clause), Inter typeface (SIL OFL 1.1),
+Steinberg ASIO SDK (GPLv3, standalone app only). VST is a registered trademark of Steinberg Media Technologies GmbH.
