@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "ui/Theme.h"
 #include "ui/ResponseDisplay.h"
+#include "ui/FilePanel.h"
 
 namespace qeq
 {
@@ -52,6 +53,7 @@ namespace ui
         void resized() override;
         void paint (juce::Graphics&) override;
         void refreshFromProcessor();
+        void applyPalette();
 
     private:
         struct Row
@@ -71,11 +73,15 @@ namespace ui
     };
 }
 
-class QualiaEQEditor : public juce::AudioProcessorEditor, private juce::Timer
+class QualiaEQEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
     explicit QualiaEQEditor (QualiaEQProcessor&);
     ~QualiaEQEditor() override;
+
+    bool isInterestedInFileDrag (const juce::StringArray&) override { return filePanel != nullptr; }
+    void filesDropped (const juce::StringArray& f, int x, int y) override { if (filePanel) filePanel->filesDropped (f, x, y); }
+    bool keyPressed (const juce::KeyPress& k) override { return filePanel != nullptr && filePanel->keyPressed (k); }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -119,6 +125,7 @@ private:
     juce::Slider infraSlider, gainSlider;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> infraAtt, gainAtt;
 
+    std::unique_ptr<ui::FilePanel> filePanel; // standalone only
     juce::TooltipWindow tooltips { this, 600 };
     int lastVersion = -1;
 

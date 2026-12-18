@@ -100,7 +100,7 @@ void QualiaLookAndFeel::drawPopupMenuSectionHeader (juce::Graphics& g, const juc
 void QualiaLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
 {
     auto r = b.getLocalBounds().toFloat().reduced (0.5f);
-    const bool on = b.getToggleState();
+    const bool on = b.getToggleState() || (bool) b.getProperties().getWithDefault ("accentFill", false);
     const bool warn = (bool) b.getProperties().getWithDefault ("warn", false);
     const auto onColour = warn ? palette.warn : palette.accent;
     const float rad = 4.0f;
@@ -119,7 +119,7 @@ void QualiaLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b
 void QualiaLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
 {
     g.setFont (getTextButtonFont (b, b.getHeight()));
-    const bool on = b.getToggleState();
+    const bool on = b.getToggleState() || (bool) b.getProperties().getWithDefault ("accentFill", false);
     const bool warn = (bool) b.getProperties().getWithDefault ("warn", false);
     g.setColour (on ? (warn ? juce::Colours::white : juce::Colour (0xff0f1a14)) : palette.text.withAlpha (b.isEnabled() ? 1.0f : 0.4f));
     g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (4, 0), juce::Justification::centred, 1);

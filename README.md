@@ -77,6 +77,29 @@ trace shows the deviation below 20 Hz. For curves that don't need it, the contro
   slope tilt, range, freeze.
 - LIGHT / DARK switches the theme. The choice is remembered for all instances.
 
+## Standalone app: file playback and offline processing
+
+The standalone `QualiaEQ.exe` does real-time processing like the plugin (live input, ASIO), and adds a
+**FILE** panel:
+
+- **Open** (or drop) a WAV / AIFF / FLAC file of any sample rate and resolution. The panel shows the
+  format, length and, if it differs from the audio device, that playback is resampled for monitoring.
+- **Transport**: back to start (Home), play / pause (Space), stop, loop, and a clock to the millisecond.
+  The waveform takes a click or drag to locate. The mouse wheel zooms, Shift+wheel scrolls, **FIT** shows the
+  whole file and **FOLLOW** keeps the playhead in view. **LIVE IN / FILE** chooses what is played through the filter.
+- **Process file** (Ctrl+Enter) renders the whole file offline with the current settings: curves, custom
+  curve, infrasonic limit, channel mode and gain. It runs at the file's **own** sample rate, the output keeps
+  the source length exactly (latency removed) and the original is never modified.
+  - Output resolution: same as source, 16-bit, 24-bit (TPDF dither for integer formats) or 32-bit float.
+    The status line reports the peak level and any clipped samples.
+  - BWF metadata of the source is kept, and a coding-history line is appended, e.g.
+    `A=PCM,F=96000,W=24,M=stereo,T=QualiaEQ 1.0.0-beta.3; decode CD / DAT emphasis 50/15 us; tau R15.00us F50.00us`
+  - Naming: **prefix** or **suffix**, an optional free text (default `QEQ`), the operation and curves
+    (`dec-CDemph5015`, `enc-RIAA`, `RIAA-to-Columbia78`, custom curves as `Custom-R15-F50`), and optionally the channel
+    mode and gain. Example: `Track 01_QEQ_dec-CDemph5015.wav`. Existing files are never overwritten (`_2`, `_3`, ...
+    are added).
+  - The output goes to the source folder or a chosen folder (right-click the folder button to reset).
+
 ## Accuracy and latency
 
 - Minimum-phase FIR whose magnitude equals the analog curve on the FFT grid from DC to Nyquist.

@@ -1,5 +1,9 @@
 #include "PluginEditor.h"
 
+#ifndef QEQ_VERSION
+ #define QEQ_VERSION "dev"
+#endif
+
 namespace qeq
 {
 namespace ui
@@ -195,6 +199,17 @@ CustomEditor::CustomEditor (QualiaLookAndFeel& l, QualiaEQProcessor& p) : laf (l
     addAndMakeVisible (ref);
     addAndMakeVisible (refLabel);
     refreshFromProcessor();
+}
+
+void CustomEditor::applyPalette()
+{
+    for (auto& r : rows)
+        for (auto* t : { &r.us, &r.hz })
+        {
+            t->setColour (juce::TextEditor::textColourId, laf.pal().text);
+            t->applyColourToAllText (laf.pal().text, true);
+        }
+    refLabel.setColour (juce::Label::textColourId, laf.pal().textDim);
 }
 
 void CustomEditor::refreshFromProcessor()
@@ -418,13 +433,21 @@ QualiaEQEditor::QualiaEQEditor (QualiaEQProcessor& p) : AudioProcessorEditor (p)
     gainSlider.setDoubleClickReturnValue (true, 0.0);
     infraSlider.setDoubleClickReturnValue (true, 6.0);
 
+    if (proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone || proc.forceFilePanel)
+    {
+        filePanel = std::make_unique<ui::FilePanel> (laf, proc, appProps.getUserSettings());
+        addAndMakeVisible (*filePanel);
+    }
+
     loadAnalyserSettings();
     applyTheme (dark);
     showTab (appliedBox.getSelectedItemIndex() == customCurveIndex() || wantedBox.getSelectedItemIndex() == customCurveIndex() ? 1 : 0);
 
     setResizable (true, true);
-    setResizeLimits (1180, 660, 2400, 1500);
-    setSize (1240, 740);
+    const int extra = filePanel ? 262 : 0;
+    setResizeLimits (1180, 660 + extra, 2400, 1500 + extra);
+    setSize (1240, 740 + extra);
+    setWantsKeyboardFocus (filePanel != nullptr);
     startTimerHz (30);
 }
 
@@ -476,6 +499,8 @@ void QualiaEQEditor::applyTheme (bool d)
     summary.setColour (juce::Label::textColourId, P.accentText);
     infoLine.setColour (juce::Label::textColourId, P.textDim);
     infraNote.setColour (juce::Label::textColourId, P.textDim);
+    if (filePanel) filePanel->applyPalette();
+    customEditor.applyPalette();
     sendLookAndFeelChange();
     for (auto* c : getChildren()) c->sendLookAndFeelChange();
     repaint();
@@ -604,6 +629,7 @@ void QualiaEQEditor::timerCallback()
     if (display.pollAnalyser (proc)) display.repaint();
     display.setBypassed (bypassButton.getToggleState());
     meters.update (proc);
+    if (filePanel) filePanel->tick();
 }
 
 void QualiaEQEditor::paint (juce::Graphics& g)
@@ -633,7 +659,7 @@ void QualiaEQEditor::paint (juce::Graphics& g)
     g.drawText ("QualiaEQ", 58, 9, 120, 22, juce::Justification::centredLeft);
     g.setColour (P.textDim);
     g.setFont (ui::Fonts::get().regular (10.5f));
-    g.drawText ("TIME-CONSTANT EQUALISER", 59, 29, 200, 14, juce::Justification::centredLeft);
+    g.drawText ("TIME-CONSTANT EQUALISER  v" + juce::String (QEQ_VERSION), 59, 29, 260, 14, juce::Justification::centredLeft);
 }
 
 void QualiaEQEditor::resized()
@@ -657,6 +683,11 @@ void QualiaEQEditor::resized()
     }
 
     r.reduce (12, 12);
+    if (filePanel)
+    {
+        filePanel->setBounds (r.removeFromTop (252));
+        r.removeFromTop (10);
+    }
     meters.setBounds (r.removeFromRight (76));
     r.removeFromRight (10);
     auto bottom = r.removeFromBottom (214);

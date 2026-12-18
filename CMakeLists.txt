@@ -7,6 +7,10 @@ if (MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" QEQ_VERSION_STRING LIMIT_COUNT 1)
+string(STRIP "${QEQ_VERSION_STRING}" QEQ_VERSION_STRING)
+string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" QEQ_VERSION_NUMERIC "${QEQ_VERSION_STRING}")
+
 include(FetchContent)
 FetchContent_Declare(JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
@@ -25,6 +29,7 @@ juce_add_plugin(QualiaEQ
     PLUGIN_CODE QlEq
     FORMATS VST3 Standalone
     PRODUCT_NAME "QualiaEQ"
+    VERSION "${QEQ_VERSION_NUMERIC}"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
@@ -45,6 +50,8 @@ set(QEQ_PLUGIN_SOURCES
     src/ui/Theme.cpp
     src/ui/Analyser.cpp
     src/ui/ResponseDisplay.cpp
+    src/ui/FilePanel.cpp
+    src/OfflineRender.cpp
     ${QEQ_DSP_SOURCES})
 
 target_sources(QualiaEQ PRIVATE ${QEQ_PLUGIN_SOURCES})
@@ -54,7 +61,8 @@ target_compile_definitions(QualiaEQ PUBLIC
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_DISPLAY_SPLASH_SCREEN=0
-    POCKETFFT_NO_MULTITHREADING=1)
+    POCKETFFT_NO_MULTITHREADING=1
+    QEQ_VERSION="${QEQ_VERSION_STRING}")
 
 target_link_libraries(QualiaEQ
     PRIVATE
@@ -92,7 +100,8 @@ if (QEQ_BUILD_SNAPSHOT)
     juce_generate_juce_header(qeq_snapshot)
     target_sources(qeq_snapshot PRIVATE tools/snapshot.cpp ${QEQ_PLUGIN_SOURCES})
     target_compile_definitions(qeq_snapshot PRIVATE
-        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 POCKETFFT_NO_MULTITHREADING=1 QEQ_SNAPSHOT=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 POCKETFFT_NO_MULTITHREADING=1 QEQ_SNAPSHOT=1 JUCE_MODAL_LOOPS_PERMITTED=1
+        QEQ_VERSION="${QEQ_VERSION_STRING}")
     target_link_libraries(qeq_snapshot PRIVATE QualiaEQData juce::juce_audio_utils juce::juce_dsp
         juce::juce_recommended_config_flags)
 endif()

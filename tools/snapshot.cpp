@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include "../src/PluginProcessor.h"
 #include "../src/PluginEditor.h"
+#include "../src/OfflineRender.h"
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 
@@ -155,6 +156,77 @@ static int selfTest()
     p->setLowLatency (false);
     check ("back to normal latency", p->getLatencySamples() == B ? 0.0 : 1.0);
 
+    // ---- offline render ----
+    {
+        const double frs = 96000.0;
+        const int len = 96000; // 1 s
+        auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("qeq_test");
+        dir.deleteRecursively();
+        dir.createDirectory();
+        auto src = dir.getChildFile ("Test Track.wav");
+        juce::AudioBuffer<float> x (2, len);
+        x.clear();
+        juce::Random rr (7);
+        for (int i = 0; i < len; ++i) { x.setSample (0, i, 0.25f * (rr.nextFloat() * 2 - 1)); x.setSample (1, i, 0.0f); }
+        x.setSample (1, 1000, 0.5f); // impulse on R
+        {
+            juce::StringPairArray md;
+            md.set (juce::WavAudioFormat::bwavDescription, "unit test");
+            md.set (juce::WavAudioFormat::bwavCodingHistory, "A=PCM,F=96000,W=24,M=stereo,T=test\r\n");
+            std::unique_ptr<juce::AudioFormatWriter> w (juce::WavAudioFormat().createWriterFor (src.createOutputStream().release(), frs, 2, 32, md, 0));
+            w->writeFromAudioSampleBuffer (x, 0, len);
+        }
+        RenderSettings rs { curveLibrary()[0], curveLibrary()[1], 6.0, 0.0f, ChannelMode::Stereo };
+        NamingOptions no;
+        const auto name = buildOutputName (src, no, rs);
+        check ("naming: suffix", name == "Test Track_QEQ_dec-CDemph5015.wav" ? 0.0 : 1.0);
+        no.suffix = false; no.text = "J-42";
+        rs.gainDb = -1.5f; rs.mode = ChannelMode::MidOnly;
+        const auto name2 = buildOutputName (src, no, rs);
+        std::printf ("  %s\n  %s\n", name.toRawUTF8(), name2.toRawUTF8());
+        check ("naming: prefix + extras", name2 == "J-42_dec-CDemph5015_Mid-only_minus1p50dB_Test Track.wav" ? 0.0 : 1.0);
+        rs.gainDb = 0.0f; rs.mode = ChannelMode::Stereo;
+
+        auto out = uniqueOutputFile (dir, name);
+        OfflineRenderer job (src, out, rs, OutFormat::Float32);
+        job.startThread();
+        while (! job.finished.load()) juce::Thread::sleep (10);
+        job.stopThread (1000);
+        check ("offline render ok", job.ok ? 0.0 : 1.0);
+        if (! job.ok) std::printf ("  %s\n", job.message.toRawUTF8());
+
+        juce::AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (out));
+        check ("offline: same length", rd && rd->lengthInSamples == len ? 0.0 : 1.0);
+        check ("offline: same sample rate", rd && rd->sampleRate == frs ? 0.0 : 1.0);
+        juce::AudioBuffer<float> y (2, len);
+        rd->read (&y, 0, len, 0, true, true);
+        const auto irf = designMinimumPhase (makeNet (rs.applied, rs.wanted), frs, 6.0).ir;
+        double e = 0;
+        for (int c = 0; c < 2; ++c)
+            for (int n = 0; n < len; ++n)
+            {
+                double acc = 0;
+                const int kmax = std::min (n, (int) irf.size() - 1);
+                for (int k = 0; k <= kmax; ++k) acc += (double) irf[(size_t) k] * x.getSample (c, n - k);
+                e = std::max (e, std::abs (acc - y.getSample (c, n)));
+            }
+        check ("offline: output = input * IR (no offset)", e < 1e-5 ? e : 1.0);
+        const auto hist = rd->metadataValues[juce::WavAudioFormat::bwavCodingHistory];
+        std::printf ("  coding history:\n%s", hist.toRawUTF8());
+        check ("offline: BWF description kept", rd->metadataValues[juce::WavAudioFormat::bwavDescription] == "unit test" ? 0.0 : 1.0);
+        check ("offline: coding history appended", hist.contains ("T=test") && hist.contains ("QualiaEQ") ? 0.0 : 1.0);
+
+        // 16-bit, unique naming
+        auto out2 = uniqueOutputFile (dir, name);
+        OfflineRenderer job2 (src, out2, rs, OutFormat::Int16);
+        job2.startThread();
+        while (! job2.finished.load()) juce::Thread::sleep (10);
+        std::unique_ptr<juce::AudioFormatReader> rd2 (fm.createReaderFor (out2));
+        std::printf ("  second output: %s, %d-bit\n", out2.getFileName().toRawUTF8(), rd2 ? (int) rd2->bitsPerSample : 0);
+        check ("offline: 16-bit + unique name", rd2 && rd2->bitsPerSample == 16 && out2.getFileName().endsWith ("_2.wav") ? 0.0 : 1.0);
+    }
+
     std::printf (failures == 0 ? "ALL TESTS PASSED\n" : "%d FAILURES\n", failures);
     return failures;
 }
@@ -210,6 +282,13 @@ int main (int argc, char** argv)
         }
     }
 
+    if (auto* fp = std::getenv ("QEQ_FILE"))
+    {
+        p->forceFilePanel = true;
+        juce::String err;
+        p->loadFile (juce::File (juce::String (fp)), err);
+        p->transport.setPosition (0.8);
+    }
     std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
     auto clickTheme = [&]
     {

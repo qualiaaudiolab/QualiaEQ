@@ -56,6 +56,9 @@ QualiaEQProcessor::QualiaEQProcessor()
     for (auto& p : peakOut) p = 0.0f;
     graveyard.reserve (16);
 
+    formatManager.registerBasicFormats();
+    readAhead.startThread (juce::Thread::Priority::normal);
+
     // initial design so the UI has something before prepareToPlay
     active = buildEngine (48000.0);
     std::atomic_store (&snapshot, active->snap);
@@ -64,6 +67,9 @@ QualiaEQProcessor::QualiaEQProcessor()
 
 QualiaEQProcessor::~QualiaEQProcessor()
 {
+    transport.setSource (nullptr);
+    readerSource.reset();
+    readAhead.stopThread (2000);
     for (auto id : { "applied", "wanted", "infra" })
         apvts.removeParameterListener (id, this);
     worker.signalThreadShouldExit();
@@ -238,6 +244,7 @@ void QualiaEQProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     worker.notify();
 
     allocateBuffers (active->conv->getLatency(), samplesPerBlock);
+    transport.prepareToPlay (samplesPerBlock, sampleRate);
     outGain.reset (sampleRate, 0.03);
     outGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pGain->load()));
     bypassMix.reset (sampleRate, 0.03);
@@ -301,6 +308,13 @@ void QualiaEQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     const int nCh = std::min (buffer.getNumChannels(), getTotalNumOutputChannels());
     numChannelsActive = nCh;
     if (n == 0 || nCh == 0 || active == nullptr) return;
+
+    // standalone file playback replaces the live input
+    if (useFileSource.load())
+    {
+        juce::AudioSourceChannelInfo info (&buffer, 0, n);
+        transport.getNextAudioBlock (info);
+    }
 
     // input meters + analyser
     for (int ch = 0; ch < std::min (nCh, 2); ++ch)
@@ -531,6 +545,36 @@ void QualiaEQProcessor::setStateInformation (const void* data, int size)
     apvts.replaceState (state);
     setLowLatency (low);
     requestDesign();
+}
+
+bool QualiaEQProcessor::loadFile (const juce::File& f, juce::String& error)
+{
+    std::unique_ptr<juce::AudioFormatReader> r (formatManager.createReaderFor (f));
+    if (r == nullptr) { error = "Cannot read " + f.getFileName() + " (unsupported or damaged)."; return false; }
+    const double rate = r->sampleRate;
+    const int ch = (int) r->numChannels;
+    auto src = std::make_unique<juce::AudioFormatReaderSource> (r.release(), true);
+    transport.stop();
+    transport.setSource (nullptr);
+    readerSource = std::move (src);
+    transport.setSource (readerSource.get(), 1 << 16, &readAhead, rate, juce::jmax (2, ch));
+    transport.setPosition (0.0);
+    loadedFile = f;
+    loadedFileRate = rate;
+    thumbnail.setSource (new juce::FileInputSource (f));
+    useFileSource = true;
+    return true;
+}
+
+void QualiaEQProcessor::setLooping (bool l)
+{
+    if (readerSource) readerSource->setLooping (l);
+}
+
+QualiaEQProcessor::Settings QualiaEQProcessor::currentSettings() const
+{
+    return { curveAt ((int) pApplied->load()), curveAt ((int) pWanted->load()), (double) pInfra->load(),
+             pGain->load(), (ChannelMode) (int) pMode->load() };
 }
 
 juce::AudioProcessorEditor* QualiaEQProcessor::createEditor() { return new QualiaEQEditor (*this); }

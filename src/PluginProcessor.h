@@ -78,7 +78,7 @@ public:
     ~QualiaEQProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
-    void releaseResources() override {}
+    void releaseResources() override { transport.releaseResources(); }
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -121,6 +121,28 @@ public:
 
     juce::ValueTree uiState { "UI" }; // analyser settings etc. (message thread only)
 
+    // ---- standalone: file playback through the filter ----
+    juce::AudioFormatManager formatManager;
+    juce::AudioTransportSource transport;
+    juce::AudioThumbnailCache thumbCache { 4 };
+    juce::AudioThumbnail thumbnail { 256, formatManager, thumbCache };
+    std::atomic<bool> useFileSource { false };
+    juce::File loadedFile;
+    double loadedFileRate = 0.0;
+    bool loadFile (const juce::File&, juce::String& error); // message thread
+    void setLooping (bool);
+    bool forceFilePanel = false; // development: show the standalone panel outside the standalone
+
+    // current settings, resolved (for offline rendering)
+    struct Settings
+    {
+        Curve applied, wanted;
+        double infrasonicHz;
+        float gainDb;
+        ChannelMode mode;
+    };
+    Settings currentSettings() const;
+
     static juce::StringArray curveNames();
     static juce::StringArray channelModeNames();
 
@@ -144,6 +166,9 @@ private:
     std::unique_ptr<Engine> buildEngine (double fs);
     void allocateBuffers (int latency, int maxBlock);
     void runFilter (Engine& e, float* a, float* b, int n);
+
+    juce::TimeSliceThread readAhead { "QualiaEQ read-ahead" };
+    std::unique_ptr<juce::AudioFormatReaderSource> readerSource;
 
     std::shared_ptr<const DesignSnapshot> snapshot;
     std::unique_ptr<Engine> active, incoming, retiring;

@@ -40,6 +40,7 @@ namespace qeq
         std::vector<Factor> factors;
         RefMode ref = RefMode::None;
         std::string note;
+        std::string tag; // short filename-safe identifier
     };
 
     inline double tauToHz (double tauSeconds) { return 1.0 / (2.0 * QEQ_PI * tauSeconds); }
@@ -50,4 +51,7 @@ namespace qeq
     int customCurveIndex();
 
     std::string factorTypeName (FactorType t);
+
+    // Filename-safe tag; for the custom curve, built from its sections (e.g. "Custom-R15-F50").
+    std::string curveTag (const Curve& c);
 }

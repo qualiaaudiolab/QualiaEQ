@@ -1,0 +1,100 @@
+// QualiaEQ - standalone file panel: player, waveform, offline processing
+#pragma once
+#include <JuceHeader.h>
+#include "Theme.h"
+#include "../PluginProcessor.h"
+#include "../OfflineRender.h"
+
+namespace qeq::ui
+{
+class IconButton : public juce::TextButton
+{
+public:
+    enum class Icon { None, Start, Play, Pause, Stop, Loop, Open };
+    IconButton (const juce::String& text, Icon i) : juce::TextButton (text), icon (i) {}
+    void setIcon (Icon i) { icon = i; repaint(); }
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+    Icon icon;
+};
+
+class WaveformView : public juce::Component, private juce::ChangeListener
+{
+public:
+    WaveformView (QualiaLookAndFeel&, QualiaEQProcessor&);
+    ~WaveformView() override;
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void fit();
+    void tick (bool follow);
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { repaint(); }
+    double timeForX (float x) const;
+    float xForTime (double t) const;
+    juce::Rectangle<float> waveArea() const;
+    QualiaLookAndFeel& laf;
+    QualiaEQProcessor& proc;
+    double viewStart = 0.0, viewLen = 1.0;
+    double lastPlayhead = -1.0;
+};
+
+class FilePanel : public juce::Component, public juce::FileDragAndDropTarget
+{
+public:
+    FilePanel (QualiaLookAndFeel&, QualiaEQProcessor&, juce::PropertiesFile*);
+    ~FilePanel() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void tick(); // ~30 Hz from the editor
+    bool keyPressed (const juce::KeyPress&) override;
+    void applyPalette();
+
+    bool isInterestedInFileDrag (const juce::StringArray&) override { return true; }
+    void filesDropped (const juce::StringArray& files, int, int) override;
+
+private:
+    void openDialog();
+    void load (const juce::File&);
+    void togglePlay();
+    void stop();
+    void rewind();
+    void setSource (bool file);
+    void startRender();
+    void updatePreview();
+    void saveOptions();
+    NamingOptions naming() const;
+    juce::File outputFolder() const;
+
+    QualiaLookAndFeel& laf;
+    QualiaEQProcessor& proc;
+    juce::PropertiesFile* props;
+
+    IconButton openButton { "OPEN", IconButton::Icon::Open },
+               startButton { "", IconButton::Icon::Start },
+               playButton { "PLAY", IconButton::Icon::Play },
+               stopButton { "", IconButton::Icon::Stop },
+               loopButton { "LOOP", IconButton::Icon::Loop };
+    juce::TextButton fitButton { "FIT" }, followButton { "FOLLOW" }, liveButton { "LIVE IN" }, fileButton { "FILE" };
+    juce::Label fileName, fileInfo, clock;
+    WaveformView wave;
+
+    juce::Label nameLabel, preview, status;
+    juce::TextButton prefixButton { "PREFIX" }, suffixButton { "SUFFIX" };
+    juce::TextEditor tagText;
+    juce::ToggleButton addCurves { "Curves" }, addExtras { "Mode/gain" };
+    juce::ComboBox formatBox;
+    juce::TextButton folderButton, processButton { "PROCESS FILE" }, revealButton { "SHOW" };
+    double progressValue = 0.0;
+    juce::ProgressBar progress { progressValue };
+
+    std::unique_ptr<juce::FileChooser> chooser;
+    std::unique_ptr<OfflineRenderer> renderer;
+    juce::File customFolder;
+    juce::File lastOutput;
+    SourceInfo info;
+    juce::String lastPreviewKey;
+};
+}
