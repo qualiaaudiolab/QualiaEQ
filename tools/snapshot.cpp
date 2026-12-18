@@ -1,0 +1,199 @@
+// Development tool: renders the editor to PNG files without a host.
+// usage: qeq_snapshot <outdir> [applied wanted fs]
+#include <JuceHeader.h>
+#include "../src/PluginProcessor.h"
+#include "../src/PluginEditor.h"
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
+
+static void render (juce::Component& c, const juce::File& f)
+{
+    juce::Image img (juce::Image::ARGB, c.getWidth(), c.getHeight(), true);
+    juce::Graphics g (img);
+    c.paintEntireComponent (g, true);
+    f.deleteFile();
+    juce::FileOutputStream os (f);
+    juce::PNGImageFormat().writeImageToStream (img, os);
+}
+
+static int selfTest()
+{
+    using namespace qeq;
+    int failures = 0;
+    std::unique_ptr<juce::AudioProcessor> base (createPluginFilter());
+    auto* p = dynamic_cast<QualiaEQProcessor*> (base.get());
+    auto setChoice = [&] (const char* id, int idx)
+    {
+        auto* prm = p->apvts.getParameter (id);
+        prm->setValueNotifyingHost (prm->convertTo0to1 ((float) idx));
+    };
+    const double fs = 44100.0;
+    setChoice ("applied", 0); setChoice ("wanted", 1); setChoice ("mode", 0);
+    p->prepareToPlay (fs, 256);
+    const int B = p->getLatencySamples();
+    auto snap = p->getSnapshot();
+    const auto ir = designMinimumPhase (snap->net, fs, snap->infrasonicHz).ir;
+    std::printf ("latency %d, taps %zu\n", B, ir.size());
+
+    juce::MidiBuffer midi;
+    auto run = [&] (float l0, float r0, int total, std::vector<float>& outL, std::vector<float>& outR)
+    {
+        outL.assign ((size_t) total, 0); outR.assign ((size_t) total, 0);
+        juce::AudioBuffer<float> b (2, 256);
+        for (int pos = 0; pos < total; pos += 256)
+        {
+            b.clear();
+            if (pos == 0) { b.setSample (0, 0, l0); b.setSample (1, 0, r0); }
+            p->processBlock (b, midi);
+            for (int i = 0; i < 256 && pos + i < total; ++i) { outL[(size_t) (pos + i)] = b.getSample (0, i); outR[(size_t) (pos + i)] = b.getSample (1, i); }
+        }
+    };
+    auto maxDiff = [&] (const std::vector<float>& out, float scale, bool processed)
+    {
+        double m = 0;
+        for (size_t i = 0; i < out.size(); ++i)
+        {
+            double want = 0;
+            if (i >= (size_t) B)
+            {
+                const size_t k = i - (size_t) B;
+                want = processed ? (k < ir.size() ? scale * ir[k] : 0.0) : (k == 0 ? scale : 0.0);
+            }
+            m = std::max (m, std::abs (out[i] - want));
+        }
+        return m;
+    };
+    auto check = [&] (const char* name, double d)
+    {
+        const bool ok = d < 1e-5;
+        if (! ok) ++failures;
+        std::printf ("%-46s max diff %.3g  %s\n", name, d, ok ? "OK" : "FAIL");
+    };
+    std::vector<float> L, R;
+    const int total = (int) ir.size() + 4 * B;
+
+    run (1, 0, total, L, R);
+    check ("stereo: L impulse -> L = IR (delayed)", maxDiff (L, 1, true));
+    check ("stereo: R stays silent", maxDiff (R, 0, true));
+
+    setChoice ("mode", 2); // Mid
+    run (1, 1, total, L, R);
+    check ("mid: pure mid -> processed on L", maxDiff (L, 1, true));
+    check ("mid: pure mid -> processed on R", maxDiff (R, 1, true));
+    run (1, -1, total, L, R);
+    check ("mid: pure side -> untouched (latency-aligned) L", maxDiff (L, 1, false));
+    check ("mid: pure side -> untouched (latency-aligned) R", maxDiff (R, -1, false));
+
+    setChoice ("mode", 3); // Side
+    run (1, -1, total, L, R);
+    check ("side: pure side -> processed L", maxDiff (L, 1, true));
+    run (1, 1, total, L, R);
+    check ("side: pure mid -> untouched L", maxDiff (L, 1, false));
+
+    setChoice ("mode", 4); // Left only
+    run (1, 1, total, L, R);
+    check ("left only: L processed", maxDiff (L, 1, true));
+    check ("left only: R untouched", maxDiff (R, 1, false));
+
+    setChoice ("mode", 1); // Mono sum
+    run (1, 0, total, L, R);
+    check ("mono: (L+R)/2 processed on both (L)", maxDiff (L, 0.5f, true));
+    check ("mono: (L+R)/2 processed on both (R)", maxDiff (R, 0.5f, true));
+
+    // live curve change: CD -> RIAA while running
+    setChoice ("mode", 0);
+    setChoice ("wanted", 5);
+    {
+        juce::AudioBuffer<float> b (2, 256);
+        for (int i = 0; i < 2000; ++i)
+        {
+            b.clear();
+            p->processBlock (b, midi);
+            if (i % 50 == 0) juce::Thread::sleep (5);
+        }
+    }
+    auto snap2 = p->getSnapshot();
+    const auto ir2 = designMinimumPhase (snap2->net, fs, snap2->infrasonicHz).ir;
+    run (1, 0, (int) ir2.size() + 4 * B, L, R);
+    double d = 0;
+    for (size_t i = 0; i < L.size(); ++i)
+    {
+        const double want = i >= (size_t) B && i - (size_t) B < ir2.size() ? ir2[i - (size_t) B] : 0.0;
+        d = std::max (d, (double) std::abs (L[i] - want));
+    }
+    check ("live switch CD -> RIAA: new IR active", d);
+    std::printf (failures == 0 ? "ALL TESTS PASSED\n" : "%d FAILURES\n", failures);
+    return failures;
+}
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    if (argc > 1 && juce::String (argv[1]) == "--selftest") return selfTest();
+    const juce::File outDir (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());
+    const int applied = argc > 2 ? juce::String (argv[2]).getIntValue() : 0;
+    const int wanted = argc > 3 ? juce::String (argv[3]).getIntValue() : 1;
+    const double fs = argc > 4 ? juce::String (argv[4]).getDoubleValue() : 44100.0;
+    const bool light = argc > 5 && juce::String (argv[5]) == "light";
+
+    std::unique_ptr<juce::AudioProcessor> base (createPluginFilter());
+    auto* p = dynamic_cast<qeq::QualiaEQProcessor*> (base.get());
+    auto setChoice = [&] (const char* id, int idx)
+    {
+        auto* prm = p->apvts.getParameter (id);
+        prm->setValueNotifyingHost (prm->convertTo0to1 ((float) idx));
+    };
+    setChoice ("applied", applied);
+    setChoice ("wanted", wanted);
+    p->prepareToPlay (fs, 512);
+
+    // pink-ish noise through the processor so the analyser has content
+    juce::Random rnd (1);
+    juce::AudioBuffer<float> buf (2, 512);
+    juce::MidiBuffer midi;
+    float b0 = 0, b1 = 0, b2 = 0;
+    auto fill = [&]
+    {
+        for (int i = 0; i < 512; ++i)
+        {
+            const float w = rnd.nextFloat() * 2.0f - 1.0f;
+            b0 = 0.99765f * b0 + w * 0.0990460f;
+            b1 = 0.96300f * b1 + w * 0.2965164f;
+            b2 = 0.57000f * b2 + w * 1.0526913f;
+            const float v = 0.12f * (b0 + b1 + b2 + w * 0.1848f);
+            buf.setSample (0, i, v);
+            buf.setSample (1, i, v * 0.9f);
+        }
+    };
+    for (int blk = 0; blk < 200; ++blk)
+    {
+        fill();
+        p->processBlock (buf, midi);
+        if (std::getenv ("QEQ_DEBUG") && (blk % 20 == 0))
+        {
+            float mx = 0; bool bad = false;
+            for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) { float v = buf.getSample (c, i); if (! std::isfinite (v)) bad = true; else mx = std::max (mx, std::abs (v)); }
+            std::printf ("blk %d max %g bad %d\n", blk, mx, (int) bad);
+        }
+    }
+
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
+    auto clickTheme = [&]
+    {
+        for (auto* c : ed->getChildren())
+            if (auto* tb = dynamic_cast<juce::TextButton*> (c))
+                if (tb->getButtonText() == "LIGHT" || tb->getButtonText() == "DARK") { tb->onClick(); return; }
+    };
+    if (light) clickTheme();
+    // let timers run so the snapshot and analyser are picked up
+    for (int i = 0; i < 40; ++i)
+    {
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
+        for (int blk = 0; blk < 3; ++blk) { fill(); p->processBlock (buf, midi); }
+    }
+    render (*ed, outDir.getChildFile ("ui_" + juce::String (applied) + "_" + juce::String (wanted) + "_" + juce::String ((int) fs)
+                                      + (light ? "_light" : "") + ".png"));
+    if (light) clickTheme();
+    ed.reset();
+    return 0;
+}

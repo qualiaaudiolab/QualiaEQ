@@ -1,0 +1,684 @@
+#include "PluginEditor.h"
+
+namespace qeq
+{
+namespace ui
+{
+// ---------------------------------------------------------------- Card
+void Card::paint (juce::Graphics& g)
+{
+    const auto& P = laf.pal();
+    auto r = getLocalBounds().toFloat();
+    g.setColour (P.panel);
+    g.fillRoundedRectangle (r, 6.0f);
+    g.setColour (P.panelEdge);
+    g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
+    g.setColour (P.accent);
+    g.fillRoundedRectangle (14.0f, 13.0f, 3.0f, 11.0f, 1.5f);
+    g.setColour (P.textDim);
+    g.setFont (Fonts::get().semibold (11.5f));
+    g.drawText (title, juce::Rectangle<int> (23, 10, 240, 17), juce::Justification::centredLeft);
+}
+
+// ---------------------------------------------------------------- Meters
+void MeterColumn::update (QualiaEQProcessor& p)
+{
+    channels = juce::jlimit (1, 2, p.numChannelsActive.load());
+    auto toDb = [] (float v) { return v > 1e-6f ? 20.0f * std::log10 (v) : -120.0f; };
+    for (int c = 0; c < 2; ++c)
+    {
+        const float in = toDb (p.peakIn[(size_t) c].exchange (0.0f));
+        const float out = toDb (p.peakOut[(size_t) c].exchange (0.0f));
+        lvIn[c] = std::max (in, lvIn[c] - 1.5f);
+        lvOut[c] = std::max (out, lvOut[c] - 1.5f);
+        holdIn = std::max (holdIn, in);
+        holdOut = std::max (holdOut, out);
+    }
+    repaint();
+}
+
+void MeterColumn::paint (juce::Graphics& g)
+{
+    const auto& P = laf.pal();
+    auto& F = Fonts::get();
+    auto r = getLocalBounds().toFloat();
+    g.setColour (P.panel);
+    g.fillRoundedRectangle (r, 6.0f);
+    g.setColour (P.panelEdge);
+    g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
+
+    auto area = r.reduced (8.0f).withTrimmedTop (22.0f).withTrimmedBottom (28.0f);
+    const float bw = 9.0f, gap = 3.0f, groupGap = 12.0f;
+    auto yFor = [&] (float db) { return juce::jmap (juce::jlimit (-60.0f, 0.0f, db), -60.0f, 0.0f, area.getBottom(), area.getY()); };
+
+    auto drawGroup = [&] (float x, const float* lv, float hold, const juce::String& name)
+    {
+        for (int c = 0; c < channels; ++c)
+        {
+            auto bar = juce::Rectangle<float> (x + c * (bw + gap), area.getY(), bw, area.getHeight());
+            g.setColour (P.meterBg);
+            g.fillRoundedRectangle (bar, 2.0f);
+            const float y = yFor (lv[c]);
+            auto fill = bar.withTop (y);
+            g.setGradientFill (juce::ColourGradient (P.warn, 0, yFor (0.0f), P.accent, 0, yFor (-12.0f), false));
+            g.fillRoundedRectangle (fill, 2.0f);
+        }
+        const float gw = channels * bw + (channels - 1) * gap;
+        g.setColour (P.textDim);
+        g.setFont (F.semibold (10.0f));
+        g.drawText (name, juce::Rectangle<float> (x - 6, r.getY() + 6, gw + 12, 14), juce::Justification::centred);
+        g.setColour (hold > -0.1f ? P.warn : P.text);
+        g.setFont (F.regular (10.0f));
+        g.drawText (hold <= -119.0f ? "-inf" : (hold > 0.0f ? "+" : "") + juce::String (std::min (hold, 99.9f), 1), juce::Rectangle<float> (x - 8, area.getBottom() + 6, gw + 16, 14), juce::Justification::centred);
+    };
+
+    const float groupW = channels * bw + (channels - 1) * gap;
+    const float total = groupW * 2 + groupGap;
+    const float x0 = r.getCentreX() - total * 0.5f;
+    drawGroup (x0, lvIn, holdIn, "IN");
+    drawGroup (x0 + groupW + groupGap, lvOut, holdOut, "OUT");
+
+    g.setColour (P.textDim.withAlpha (0.6f));
+    g.setFont (F.regular (9.0f));
+    for (float db : { 0.0f, -6.0f, -12.0f, -24.0f, -36.0f, -48.0f })
+    {
+        const float y = yFor (db);
+        g.drawHorizontalLine ((int) y, x0 + groupW + 1, x0 + groupW + groupGap - 1);
+    }
+}
+
+// ---------------------------------------------------------------- Net table
+void NetTable::paint (juce::Graphics& g)
+{
+    const auto& P = laf.pal();
+    auto& F = Fonts::get();
+    if (! snap) return;
+    auto r = getLocalBounds();
+
+    auto head = r.removeFromTop (20);
+    g.setFont (F.semibold (10.5f));
+    g.setColour (P.textDim);
+    const int c0 = 0, c1 = (int) (r.getWidth() * 0.40), c2 = (int) (r.getWidth() * 0.62), c3 = (int) (r.getWidth() * 0.82);
+    g.drawText ("SECTION", head.withX (c0).withWidth (c1 - c0), juce::Justification::centredLeft);
+    g.drawText (juce::String::fromUTF8 ("TIME CONSTANT"), head.withX (c1).withWidth (c2 - c1), juce::Justification::centredRight);
+    g.drawText ("FREQUENCY", head.withX (c2).withWidth (c3 - c2), juce::Justification::centredRight);
+    g.drawText ("SLOPE", head.withX (c3).withWidth (r.getWidth() - c3), juce::Justification::centredRight);
+    g.setColour (P.panelEdge);
+    g.drawHorizontalLine (head.getBottom(), 0.0f, (float) getWidth());
+
+    auto factors = snap->net.factors;
+    std::sort (factors.begin(), factors.end(), [] (auto& a, auto& b) { return a.tau > b.tau; });
+
+    const int rowH = 19;
+    g.setFont (F.regular (12.5f));
+    if (factors.empty())
+    {
+        g.setColour (P.textDim);
+        g.drawText ("Flat - the selected curves cancel completely.", r.removeFromTop (rowH + 6), juce::Justification::centredLeft);
+        return;
+    }
+    const int maxRows = std::max (1, (r.getHeight() - 20) / rowH);
+    int shown = 0;
+    for (auto& f : factors)
+    {
+        if (shown == maxRows) break;
+        auto row = r.removeFromTop (rowH);
+        juce::String what, slope;
+        switch (f.type)
+        {
+            case FactorType::Zero:        what = "Rise starts";          slope = "+6 dB/oct"; break;
+            case FactorType::Pole:        what = "Fall starts";          slope = "-6 dB/oct"; break;
+            case FactorType::BassNoShelf: what = "Bass rise (no shelf)"; slope = "+6 below"; break;
+            case FactorType::BassCut:     what = "Bass cut";             slope = "-6 below"; break;
+        }
+        g.setColour (P.text);
+        g.drawText (what, row.withX (c0).withWidth (c1 - c0), juce::Justification::centredLeft);
+        g.setColour (P.accentText);
+        g.setFont (F.semibold (12.5f));
+        g.drawText ((f.tau * 1e6 >= 1000 ? juce::String (juce::roundToInt (f.tau * 1e6)) : juce::String (f.tau * 1e6, 2)) + juce::String::fromUTF8 (" \xc2\xb5s"),
+                    row.withX (c1).withWidth (c2 - c1), juce::Justification::centredRight);
+        g.setFont (F.regular (12.5f));
+        g.setColour (P.text);
+        g.drawText (juce::String (tauToHz (f.tau), 1) + " Hz", row.withX (c2).withWidth (c3 - c2), juce::Justification::centredRight);
+        g.setColour (P.textDim);
+        g.drawText (slope, row.withX (c3).withWidth (r.getWidth() - c3), juce::Justification::centredRight);
+        ++shown;
+    }
+    g.setColour (P.textDim);
+    g.setFont (F.regular (11.0f));
+    juce::String foot = juce::String::fromUTF8 ("f = 1 / (2\xcf\x80\xcf\x84)    ")
+                      + juce::String::fromUTF8 ("\xc2\xb7  normalised: ")
+                      + (snap->net.needsInfrasonicLimit || effectiveRef (snap->wanted) == RefMode::At1kHz
+                             || effectiveRef (snap->applied) == RefMode::At1kHz ? "0 dB at 1 kHz" : "0 dB at DC");
+    if ((int) factors.size() > shown) foot << "   (+" << (int) factors.size() - shown << " more)";
+    g.drawText (foot, getLocalBounds().removeFromBottom (16), juce::Justification::centredLeft);
+}
+
+// ---------------------------------------------------------------- Custom editor
+CustomEditor::CustomEditor (QualiaLookAndFeel& l, QualiaEQProcessor& p) : laf (l), proc (p)
+{
+    for (int i = 0; i < (int) rows.size(); ++i)
+    {
+        auto& r = rows[(size_t) i];
+        addAndMakeVisible (r.on);
+        addAndMakeVisible (r.type);
+        addAndMakeVisible (r.us);
+        addAndMakeVisible (r.hz);
+        r.type.addItem ("Rise", 1);
+        r.type.addItem ("Fall", 2);
+        r.type.addItem ("No shelf", 3);
+        r.type.addItem ("Bass cut", 4);
+        r.type.setTooltip ("Rise: +6 dB/oct above f (zero).  Fall: -6 dB/oct above f (pole).\n"
+                           "Bass rise, no shelf: bass keeps rising below f (pre-RIAA 'N' turnover).\n"
+                           "Bass cut: 6 dB/oct cut below f.");
+        for (auto* t : { &r.us, &r.hz })
+        {
+            t->setInputRestrictions (12, "0123456789.,");
+            t->setJustification (juce::Justification::centredRight);
+            t->setFont (Fonts::get().regular (13.0f));
+            t->setIndents (4, 3);
+        }
+        r.us.setTooltip (juce::String::fromUTF8 ("Time constant in \xc2\xb5s"));
+        r.hz.setTooltip ("Corner frequency in Hz (= 159154.9 / time constant in us)");
+        r.on.onClick = [this] { push(); };
+        r.type.onChange = [this] { push(); };
+        r.us.onReturnKey = [this, i] { editorChanged (i, false); };
+        r.us.onFocusLost = [this, i] { editorChanged (i, false); };
+        r.hz.onReturnKey = [this, i] { editorChanged (i, true); };
+        r.hz.onFocusLost = [this, i] { editorChanged (i, true); };
+    }
+    ref.addItem ("0 dB at DC", 1);
+    ref.addItem ("0 dB at 1 kHz", 2);
+    ref.onChange = [this] { push(); };
+    refLabel.setText ("Reference", juce::dontSendNotification);
+    refLabel.setFont (Fonts::get().regular (12.0f));
+    addAndMakeVisible (ref);
+    addAndMakeVisible (refLabel);
+    refreshFromProcessor();
+}
+
+void CustomEditor::refreshFromProcessor()
+{
+    updating = true;
+    const auto c = proc.getCustom();
+    for (size_t i = 0; i < rows.size(); ++i)
+    {
+        auto& r = rows[i];
+        r.on.setToggleState (c.corners[i].enabled, juce::dontSendNotification);
+        r.type.setSelectedId (c.corners[i].type + 1, juce::dontSendNotification);
+        r.us.setText (juce::String (c.corners[i].tauUs, 3).trimCharactersAtEnd ("0").trimCharactersAtEnd ("."), false);
+        r.hz.setText (juce::String (tauToHz (c.corners[i].tauUs * 1e-6), 2), false);
+    }
+    ref.setSelectedId (c.refAt1k ? 2 : 1, juce::dontSendNotification);
+    updating = false;
+}
+
+void CustomEditor::editorChanged (int i, bool fromHz)
+{
+    auto& r = rows[(size_t) i];
+    const double v = (fromHz ? r.hz : r.us).getText().replaceCharacter (',', '.').getDoubleValue();
+    if (v <= 0.0) { refreshFromProcessor(); return; }
+    const double us = fromHz ? hzToTau (v) * 1e6 : v;
+    r.us.setText (juce::String (us, 3).trimCharactersAtEnd ("0").trimCharactersAtEnd ("."), false);
+    r.hz.setText (juce::String (tauToHz (us * 1e-6), 2), false);
+    push();
+}
+
+void CustomEditor::push()
+{
+    if (updating) return;
+    CustomCurveData c;
+    for (size_t i = 0; i < rows.size(); ++i)
+    {
+        auto& r = rows[i];
+        const double us = r.us.getText().replaceCharacter (',', '.').getDoubleValue();
+        c.corners[i] = { r.on.getToggleState(), juce::jmax (0, r.type.getSelectedId() - 1), us > 0 ? us : 50.0 };
+    }
+    c.refAt1k = ref.getSelectedId() == 2;
+    proc.setCustom (c);
+}
+
+void CustomEditor::paint (juce::Graphics& g)
+{
+    const auto& P = laf.pal();
+    g.setColour (P.textDim);
+    g.setFont (Fonts::get().semibold (10.0f));
+    const int colW = getWidth() / 2;
+    for (int c = 0; c < 2; ++c)
+    {
+        const int x = c * colW;
+        g.drawText ("SECTION", x + 24, 0, 100, 14, juce::Justification::centredLeft);
+        g.drawText (juce::String::fromUTF8 ("\xc2\xb5s"), x + colW - 152, 0, 62, 14, juce::Justification::centredRight);
+        g.drawText ("Hz", x + colW - 82, 0, 70, 14, juce::Justification::centredRight);
+    }
+}
+
+void CustomEditor::resized()
+{
+    const int colW = getWidth() / 2;
+    const int rowH = 25;
+    for (int i = 0; i < (int) rows.size(); ++i)
+    {
+        const int col = i / 4, row = i % 4;
+        auto rr = juce::Rectangle<int> (col * colW, 16 + row * rowH, colW - 12, rowH - 3);
+        auto& r = rows[(size_t) i];
+        r.on.setBounds (rr.removeFromLeft (22));
+        r.hz.setBounds (rr.removeFromRight (70));
+        rr.removeFromRight (4);
+        r.us.setBounds (rr.removeFromRight (62));
+        rr.removeFromRight (6);
+        r.type.setBounds (rr);
+    }
+    auto b = getLocalBounds().removeFromBottom (24);
+    refLabel.setBounds (b.removeFromLeft (70));
+    ref.setBounds (b.removeFromLeft (130).reduced (0, 1));
+}
+}
+
+// ================================================================ Editor
+QualiaEQEditor::QualiaEQEditor (QualiaEQProcessor& p) : AudioProcessorEditor (p), proc (p)
+{
+    juce::PropertiesFile::Options o;
+    o.applicationName = "QualiaEQ";
+    o.filenameSuffix = "settings";
+    o.folderName = "Qualia Audio Lab";
+    o.osxLibrarySubFolder = "Application Support";
+    appProps.setStorageParameters (o);
+    if (auto* s = appProps.getUserSettings())
+        dark = s->getBoolValue ("darkTheme", true);
+
+    setLookAndFeel (&laf);
+    juce::LookAndFeel::setDefaultLookAndFeel (&laf);
+
+    addAndMakeVisible (display);
+    addAndMakeVisible (meters);
+
+    // channel mode segmented control
+    const auto names = QualiaEQProcessor::channelModeNames();
+    auto* modeParam = p.apvts.getParameter ("mode");
+    for (int i = 0; i < (int) modeButtons.size(); ++i)
+    {
+        auto& b = modeButtons[(size_t) i];
+        b.setButtonText (names[i].toUpperCase());
+        b.setClickingTogglesState (false);
+        int flags = 0;
+        if (i > 0) flags |= juce::Button::ConnectedOnLeft;
+        if (i < (int) modeButtons.size() - 1) flags |= juce::Button::ConnectedOnRight;
+        b.setConnectedEdges (flags);
+        b.onClick = [this, i] { if (modeAttachment) modeAttachment->setValueAsCompleteGesture ((float) i); };
+        addAndMakeVisible (b);
+    }
+    modeButtons[0].setTooltip ("Process left and right");
+    modeButtons[1].setTooltip ("Sum to mono, process, output the same signal on both channels");
+    modeButtons[2].setTooltip ("Process only the Mid (L+R) component; Side passes unchanged (latency-aligned)");
+    modeButtons[3].setTooltip ("Process only the Side (L-R) component; Mid passes unchanged (latency-aligned)");
+    modeButtons[4].setTooltip ("Process only the left channel");
+    modeButtons[5].setTooltip ("Process only the right channel");
+    modeAttachment = std::make_unique<juce::ParameterAttachment> (*modeParam, [this] (float v)
+    {
+        for (int i = 0; i < (int) modeButtons.size(); ++i)
+            modeButtons[(size_t) i].setToggleState (i == (int) v, juce::dontSendNotification);
+    });
+    modeAttachment->sendInitialUpdate();
+
+    analyserButton.onClick = [this] { showAnalyserMenu(); };
+    themeButton.onClick = [this] { applyTheme (! dark); };
+    addAndMakeVisible (analyserButton);
+    addAndMakeVisible (themeButton);
+
+    // curve card
+    addAndMakeVisible (curveCard);
+    appliedLabel.setText ("Signal already decoded / played back with", juce::dontSendNotification);
+    wantedLabel.setText ("Correct playback curve", juce::dontSendNotification);
+    for (auto* l : { &appliedLabel, &wantedLabel })
+    {
+        l->setFont (ui::Fonts::get().regular (12.0f));
+        curveCard.addAndMakeVisible (*l);
+    }
+    fillCurveBox (appliedBox);
+    fillCurveBox (wantedBox);
+    appliedBox.setTooltip ("The equalisation already present in the signal's playback chain.\n"
+                           "Flat = raw transfer (e.g. an emphasised CD rip, a flat phono preamp).");
+    wantedBox.setTooltip ("The curve the source was actually recorded with.");
+    curveCard.addAndMakeVisible (appliedBox);
+    curveCard.addAndMakeVisible (wantedBox);
+    appliedAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (p.apvts, "applied", appliedBox);
+    wantedAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (p.apvts, "wanted", wantedBox);
+    for (auto* b : { &appliedBox, &wantedBox })
+        b->onChange = [this, b]
+        {
+            if (b->getSelectedItemIndex() == customCurveIndex()) showTab (1);
+            updateSummary();
+        };
+    swapButton.setButtonText ("SWAP");
+    swapButton.setTooltip ("Swap the two curves (decode <-> encode)");
+    swapButton.onClick = [this] { swapCurves(); };
+    curveCard.addAndMakeVisible (swapButton);
+    summary.setFont (ui::Fonts::get().semibold (13.0f));
+    infoLine.setFont (ui::Fonts::get().regular (11.5f));
+    summary.setMinimumHorizontalScale (0.8f);
+    curveCard.addAndMakeVisible (summary);
+    curveCard.addAndMakeVisible (infoLine);
+
+    // time constant card
+    addAndMakeVisible (tcCard);
+    for (auto* b : { &tabNet, &tabCustom })
+    {
+        b->setClickingTogglesState (false);
+        tcCard.addAndMakeVisible (*b);
+    }
+    tabNet.setConnectedEdges (juce::Button::ConnectedOnRight);
+    tabCustom.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    tabNet.onClick = [this] { showTab (0); };
+    tabCustom.onClick = [this] { showTab (1); };
+    tcCard.addAndMakeVisible (netTable);
+    tcCard.addChildComponent (customEditor);
+
+    // output card
+    addAndMakeVisible (outCard);
+    infraLabel.setText ("Infrasonic limit", juce::dontSendNotification);
+    gainLabel.setText ("Output gain", juce::dontSendNotification);
+    for (auto* l : { &infraLabel, &gainLabel })
+    {
+        l->setFont (ui::Fonts::get().regular (12.0f));
+        outCard.addAndMakeVisible (*l);
+    }
+    infraNote.setFont (ui::Fonts::get().regular (11.0f));
+    infraNote.setMinimumHorizontalScale (0.7f);
+    outCard.addAndMakeVisible (infraNote);
+    for (auto* s : { &infraSlider, &gainSlider })
+    {
+        s->setSliderStyle (juce::Slider::LinearHorizontal);
+        s->setTextBoxStyle (juce::Slider::TextBoxRight, false, 70, 20);
+        outCard.addAndMakeVisible (*s);
+    }
+    infraSlider.setTooltip ("Curves whose bass keeps rising to DC (no shelf) are limited below this frequency\n"
+                            "by a Butterworth high-pass. The curve stays exact above about 3x this value.");
+    infraAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.apvts, "infra", infraSlider);
+    gainAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.apvts, "gain", gainSlider);
+    infraSlider.setTextValueSuffix (" Hz");
+    gainSlider.setTextValueSuffix (" dB");
+    gainSlider.setDoubleClickReturnValue (true, 0.0);
+    infraSlider.setDoubleClickReturnValue (true, 6.0);
+
+    loadAnalyserSettings();
+    applyTheme (dark);
+    showTab (appliedBox.getSelectedItemIndex() == customCurveIndex() || wantedBox.getSelectedItemIndex() == customCurveIndex() ? 1 : 0);
+
+    setResizable (true, true);
+    setResizeLimits (1180, 660, 2400, 1500);
+    setSize (1240, 740);
+    startTimerHz (30);
+}
+
+QualiaEQEditor::~QualiaEQEditor()
+{
+    stopTimer();
+    juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+    setLookAndFeel (nullptr);
+}
+
+void QualiaEQEditor::fillCurveBox (juce::ComboBox& box)
+{
+    const auto& lib = curveLibrary();
+    std::string group;
+    for (int i = 0; i < (int) lib.size(); ++i)
+    {
+        if (lib[(size_t) i].group != group)
+        {
+            group = lib[(size_t) i].group;
+            box.addSectionHeading (group);
+        }
+        box.addItem (lib[(size_t) i].name, i + 1);
+    }
+}
+
+void QualiaEQEditor::showTab (int t)
+{
+    tabNet.setToggleState (t == 0, juce::dontSendNotification);
+    tabCustom.setToggleState (t == 1, juce::dontSendNotification);
+    netTable.setVisible (t == 0);
+    customEditor.setVisible (t == 1);
+    if (t == 1) customEditor.refreshFromProcessor();
+}
+
+void QualiaEQEditor::applyTheme (bool d)
+{
+    dark = d;
+    laf.setPalette (dark ? ui::darkPalette() : ui::lightPalette());
+    themeButton.setButtonText (dark ? "LIGHT" : "DARK");
+    themeButton.setTooltip (dark ? "Switch to light theme" : "Switch to dark theme");
+    if (auto* s = appProps.getUserSettings())
+    {
+        s->setValue ("darkTheme", dark);
+        s->saveIfNeeded();
+    }
+    const auto& P = laf.pal();
+    for (auto* l : { &appliedLabel, &wantedLabel, &infraLabel, &gainLabel })
+        l->setColour (juce::Label::textColourId, P.textDim);
+    summary.setColour (juce::Label::textColourId, P.accentText);
+    infoLine.setColour (juce::Label::textColourId, P.textDim);
+    infraNote.setColour (juce::Label::textColourId, P.textDim);
+    sendLookAndFeelChange();
+    for (auto* c : getChildren()) c->sendLookAndFeelChange();
+    repaint();
+}
+
+void QualiaEQEditor::swapCurves()
+{
+    auto* a = proc.apvts.getParameter ("applied");
+    auto* w = proc.apvts.getParameter ("wanted");
+    const float va = a->getValue(), vw = w->getValue();
+    a->beginChangeGesture(); a->setValueNotifyingHost (vw); a->endChangeGesture();
+    w->beginChangeGesture(); w->setValueNotifyingHost (va); w->endChangeGesture();
+}
+
+void QualiaEQEditor::updateSummary()
+{
+    auto s = proc.getSnapshot();
+    if (! s) return;
+    const int ia = appliedBox.getSelectedItemIndex(), iw = wantedBox.getSelectedItemIndex();
+    const juce::String A = s->applied.name, W = s->wanted.name;
+    juce::String t;
+    if (s->net.factors.empty() && std::abs (s->net.scale - 1.0) < 1e-9) t = "No change - the curves are identical";
+    else if (ia == 0) t = (iw == 1 ? juce::String ("De-emphasis: removes CD / DAT pre-emphasis") : "Decode: applies " + W + " playback EQ");
+    else if (iw == 0) t = (ia == 1 ? juce::String ("Pre-emphasis: applies CD / DAT emphasis") : "Encode: re-applies " + A + " recording EQ");
+    else t = "Convert: undo " + A + ", apply " + W;
+    summary.setText (t, juce::dontSendNotification);
+
+    const double ms = 1000.0 * s->latency / s->sampleRate;
+    const auto dot = juce::String::fromUTF8 ("  \xc2\xb7  ");
+    infoLine.setText ("Minimum-phase FIR " + juce::String (s->taps) + " taps" + dot + "latency " + juce::String (s->latency)
+                          + " smp (" + juce::String (ms, 1) + " ms)" + dot + juce::String (s->sampleRate / 1000.0, 1) + " kHz",
+                      juce::dontSendNotification);
+
+    const bool need = s->net.needsInfrasonicLimit;
+    infraSlider.setEnabled (need);
+    infraNote.setText (need ? "Active: this curve's bass rises without a shelf"
+                            : "Not needed for this curve", juce::dontSendNotification);
+}
+
+void QualiaEQEditor::loadAnalyserSettings()
+{
+    ui::AnalyserSettings a;
+    auto& u = proc.uiState;
+    a.enabled = (bool) u.getProperty ("anOn", a.enabled);
+    a.show = (int) u.getProperty ("anShow", a.show);
+    a.order = juce::jlimit (11, 15, (int) u.getProperty ("anOrder", a.order));
+    a.speed = (int) u.getProperty ("anSpeed", a.speed);
+    a.tilt = (float) (double) u.getProperty ("anTilt", a.tilt);
+    a.range = (float) (double) u.getProperty ("anRange", a.range);
+    display.setAnalyser (a);
+}
+
+void QualiaEQEditor::saveAnalyserSettings()
+{
+    const auto& a = display.analyserSettings();
+    auto& u = proc.uiState;
+    u.setProperty ("anOn", a.enabled, nullptr);
+    u.setProperty ("anShow", a.show, nullptr);
+    u.setProperty ("anOrder", a.order, nullptr);
+    u.setProperty ("anSpeed", a.speed, nullptr);
+    u.setProperty ("anTilt", a.tilt, nullptr);
+    u.setProperty ("anRange", a.range, nullptr);
+}
+
+void QualiaEQEditor::showAnalyserMenu()
+{
+    const auto a = display.analyserSettings();
+    juce::PopupMenu m, show, size, speed, tilt, range;
+    show.addItem (10, "Input", true, a.show == 0);
+    show.addItem (11, "Output", true, a.show == 1);
+    show.addItem (12, "Input + Output", true, a.show == 2);
+    for (int o = 11; o <= 15; ++o) size.addItem (20 + o, juce::String (1 << o) + " points", true, a.order == o);
+    speed.addItem (40, "Fast", true, a.speed == 0);
+    speed.addItem (41, "Medium", true, a.speed == 1);
+    speed.addItem (42, "Slow", true, a.speed == 2);
+    tilt.addItem (50, "0 dB/oct (flat)", true, a.tilt == 0.0f);
+    tilt.addItem (51, "3 dB/oct (pink)", true, a.tilt == 3.0f);
+    tilt.addItem (52, "4.5 dB/oct", true, a.tilt == 4.5f);
+    range.addItem (60, "60 dB", true, a.range == 60.0f);
+    range.addItem (61, "90 dB", true, a.range == 90.0f);
+    range.addItem (62, "120 dB", true, a.range == 120.0f);
+
+    m.addSectionHeader ("Analyser");
+    m.addItem (1, "Show analyser", true, a.enabled);
+    m.addItem (2, "Freeze", a.enabled, a.freeze);
+    m.addSeparator();
+    m.addSubMenu ("Display", show, a.enabled);
+    m.addSubMenu ("FFT size", size, a.enabled);
+    m.addSubMenu ("Averaging", speed, a.enabled);
+    m.addSubMenu ("Slope tilt", tilt, a.enabled);
+    m.addSubMenu ("Range", range, a.enabled);
+
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (analyserButton), [this] (int r)
+    {
+        if (r == 0) return;
+        auto s = display.analyserSettings();
+        if (r == 1) s.enabled = ! s.enabled;
+        else if (r == 2) s.freeze = ! s.freeze;
+        else if (r >= 10 && r <= 12) s.show = r - 10;
+        else if (r >= 31 && r <= 35) s.order = r - 20;
+        else if (r >= 40 && r <= 42) s.speed = r - 40;
+        else if (r == 50) s.tilt = 0.0f;
+        else if (r == 51) s.tilt = 3.0f;
+        else if (r == 52) s.tilt = 4.5f;
+        else if (r == 60) s.range = 60.0f;
+        else if (r == 61) s.range = 90.0f;
+        else if (r == 62) s.range = 120.0f;
+        display.setAnalyser (s);
+        saveAnalyserSettings();
+        display.repaint();
+    });
+}
+
+void QualiaEQEditor::timerCallback()
+{
+    if (proc.designVersion.load() != lastVersion)
+    {
+        lastVersion = proc.designVersion.load();
+        auto s = proc.getSnapshot();
+        display.setSnapshot (s);
+        netTable.setSnapshot (s);
+        updateSummary();
+    }
+    if (display.pollAnalyser (proc)) display.repaint();
+    meters.update (proc);
+}
+
+void QualiaEQEditor::paint (juce::Graphics& g)
+{
+    const auto& P = laf.pal();
+    g.fillAll (P.bg);
+
+    // header
+    auto header = getLocalBounds().removeFromTop (52);
+    g.setColour (P.panel);
+    g.fillRect (header);
+    g.setColour (P.panelEdge);
+    g.drawHorizontalLine (header.getBottom() - 1, 0.0f, (float) getWidth());
+
+    // Qualia mark: concentric circles as in the logo
+    const float cx = 34.0f, cy = 26.0f, s = 15.0f / 150.0f;
+    g.setColour (juce::Colour (0xff36b374));
+    g.fillEllipse (cx - 150 * s, cy - 150 * s, 300 * s, 300 * s);
+    g.setColour (juce::Colour (0xff231f20));
+    g.fillEllipse (cx - 90 * s, cy - 90 * s, 180 * s, 180 * s);
+    g.setColour (juce::Colours::white);
+    g.fillEllipse (cx - 30 * s, cy - 30 * s, 60 * s, 60 * s);
+    g.fillEllipse (cx - 30 * s, cy + 90 * s - 30 * s, 60 * s, 60 * s);
+
+    g.setColour (P.text);
+    g.setFont (ui::Fonts::get().semibold (19.0f));
+    g.drawText ("QualiaEQ", 58, 9, 120, 22, juce::Justification::centredLeft);
+    g.setColour (P.textDim);
+    g.setFont (ui::Fonts::get().regular (10.5f));
+    g.drawText ("TIME-CONSTANT EQUALISER", 59, 29, 200, 14, juce::Justification::centredLeft);
+}
+
+void QualiaEQEditor::resized()
+{
+    auto r = getLocalBounds();
+    auto header = r.removeFromTop (52);
+
+    // header controls
+    {
+        auto h = header.reduced (14, 12);
+        themeButton.setBounds (h.removeFromRight (70));
+        h.removeFromRight (8);
+        analyserButton.setBounds (h.removeFromRight (96));
+        const int segW = 66, total = segW * (int) modeButtons.size();
+        int x = getWidth() / 2 - total / 2 + 40;
+        for (auto& b : modeButtons) { b.setBounds (x, h.getY(), segW, h.getHeight()); x += segW; }
+    }
+
+    r.reduce (12, 12);
+    meters.setBounds (r.removeFromRight (76));
+    r.removeFromRight (10);
+    auto bottom = r.removeFromBottom (214);
+    r.removeFromBottom (10);
+    display.setBounds (r);
+
+    const int curveW = juce::jlimit (310, 440, (int) (bottom.getWidth() * 0.29));
+    curveCard.setBounds (bottom.removeFromLeft (curveW));
+    bottom.removeFromLeft (10);
+    outCard.setBounds (bottom.removeFromRight (226));
+    bottom.removeFromRight (10);
+    tcCard.setBounds (bottom);
+
+    // curve card
+    {
+        auto c = curveCard.content();
+        appliedLabel.setBounds (c.removeFromTop (16));
+        appliedBox.setBounds (c.removeFromTop (28));
+        c.removeFromTop (6);
+        auto lrow = c.removeFromTop (18);
+        swapButton.setBounds (lrow.removeFromRight (58).withTrimmedBottom (-2));
+        wantedLabel.setBounds (lrow);
+        c.removeFromTop (2);
+        wantedBox.setBounds (c.removeFromTop (28));
+        c.removeFromTop (8);
+        summary.setBounds (c.removeFromTop (18));
+        infoLine.setBounds (c.removeFromTop (18));
+    }
+    // time constant card
+    {
+        auto t = tcCard.getLocalBounds().reduced (12, 0).removeFromTop (34).withTrimmedTop (8);
+        tabCustom.setBounds (t.removeFromRight (110).withHeight (22));
+        tabNet.setBounds (t.removeFromRight (100).withHeight (22));
+        auto c = tcCard.content();
+        netTable.setBounds (c);
+        customEditor.setBounds (c);
+    }
+    // output card
+    {
+        auto c = outCard.content();
+        infraLabel.setBounds (c.removeFromTop (16));
+        infraSlider.setBounds (c.removeFromTop (28));
+        infraNote.setBounds (c.removeFromTop (16));
+        c.removeFromTop (14);
+        gainLabel.setBounds (c.removeFromTop (16));
+        gainSlider.setBounds (c.removeFromTop (28));
+    }
+}
+}

@@ -1,0 +1,14 @@
+QualiaEQ - installation (Windows x64)
+
+1. Copy the folder "QualiaEQ.vst3" to:
+      C:\Program Files\Common Files\VST3\
+
+2. In WaveLab: Preferences > Plug-ins > rescan.
+   QualiaEQ is listed under the vendor "Qualia Audio Lab" (EQ category).
+
+3. QualiaEQ.exe is a standalone version for quick tests without a host.
+
+Quick start
+  De-emphasise a CD rip:   "Signal already decoded with" = Flat
+                           "Correct playback curve"      = CD / DAT emphasis 50/15 us
+  Hover over the graph to convert any frequency to a time constant (f = 159155 / tau_us).

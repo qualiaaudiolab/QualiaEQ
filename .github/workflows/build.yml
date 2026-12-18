@@ -1,0 +1,52 @@
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --target QualiaEQ_VST3 QualiaEQ_Standalone qeq_verify --parallel
+
+      - name: Verify filter accuracy
+        run: build\Release\qeq_verify.exe
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "dist/QualiaEQ"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item -Recurse "build/QualiaEQ_artefacts/Release/VST3/QualiaEQ.vst3" $out
+          Copy-Item "build/QualiaEQ_artefacts/Release/Standalone/QualiaEQ.exe" $out
+          Copy-Item README.md $out
+          Copy-Item INSTALL.txt $out
+          Compress-Archive -Path "$out/*" -DestinationPath "dist/QualiaEQ-Windows-x64.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QualiaEQ-Windows-x64
+          path: dist/QualiaEQ-Windows-x64.zip
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/QualiaEQ-Windows-x64.zip
+          name: QualiaEQ ${{ github.ref_name }}
+          body: |
+            Windows x64 VST3 + standalone.
+
+            Install: unzip, copy the `QualiaEQ.vst3` folder to `C:\Program Files\Common Files\VST3\`, then rescan plug-ins in WaveLab.

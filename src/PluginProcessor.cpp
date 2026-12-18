@@ -1,0 +1,486 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include "../third_party/pocketfft/pocketfft_hdronly.h"
+#include <chrono>
+#include <complex>
+
+namespace qeq
+{
+static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
+{
+    using namespace juce;
+    AudioProcessorValueTreeState::ParameterLayout l;
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "applied", 1 }, "Already decoded with",
+                                                   QualiaEQProcessor::curveNames(), 0));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "wanted", 1 }, "Correct curve",
+                                                   QualiaEQProcessor::curveNames(), 1));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "infra", 1 }, "Infrasonic limit",
+                                                  NormalisableRange<float> (2.0f, 20.0f, 0.1f, 0.6f), 6.0f,
+                                                  AudioParameterFloatAttributes().withLabel ("Hz")));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gain", 1 }, "Output gain",
+                                                  NormalisableRange<float> (-24.0f, 24.0f, 0.01f), 0.0f,
+                                                  AudioParameterFloatAttributes().withLabel ("dB")));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "mode", 1 }, "Channel mode",
+                                                   QualiaEQProcessor::channelModeNames(), 0));
+    return l;
+}
+
+juce::StringArray QualiaEQProcessor::curveNames()
+{
+    juce::StringArray s;
+    for (auto& c : curveLibrary()) s.add (c.name);
+    return s;
+}
+
+juce::StringArray QualiaEQProcessor::channelModeNames()
+{
+    return { "Stereo", "Mono", "Mid", "Side", "Left", "Right" };
+}
+
+QualiaEQProcessor::QualiaEQProcessor()
+    : AudioProcessor (BusesProperties()
+                          .withInput ("Input", juce::AudioChannelSet::stereo(), true)
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "PARAMS", makeLayout())
+{
+    pApplied = apvts.getRawParameterValue ("applied");
+    pWanted  = apvts.getRawParameterValue ("wanted");
+    pInfra   = apvts.getRawParameterValue ("infra");
+    pGain    = apvts.getRawParameterValue ("gain");
+    pMode    = apvts.getRawParameterValue ("mode");
+    for (auto id : { "applied", "wanted", "infra" })
+        apvts.addParameterListener (id, this);
+    for (auto& p : peakIn) p = 0.0f;
+    for (auto& p : peakOut) p = 0.0f;
+    graveyard.reserve (16);
+
+    // initial design so the UI has something before prepareToPlay
+    active = buildEngine (48000.0);
+    std::atomic_store (&snapshot, active->snap);
+    worker.startThread (juce::Thread::Priority::low);
+}
+
+QualiaEQProcessor::~QualiaEQProcessor()
+{
+    for (auto id : { "applied", "wanted", "infra" })
+        apvts.removeParameterListener (id, this);
+    worker.signalThreadShouldExit();
+    worker.notify();
+    worker.stopThread (5000);
+}
+
+bool QualiaEQProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto in = layouts.getMainInputChannelSet(), out = layouts.getMainOutputChannelSet();
+    if (in != out) return false;
+    return out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
+}
+
+CustomCurveData QualiaEQProcessor::getCustom() const
+{
+    std::lock_guard<std::mutex> l (customMutex);
+    return custom;
+}
+
+void QualiaEQProcessor::setCustom (const CustomCurveData& c)
+{
+    {
+        std::lock_guard<std::mutex> l (customMutex);
+        custom = c;
+    }
+    requestDesign();
+}
+
+Curve QualiaEQProcessor::curveAt (int index) const
+{
+    const auto& lib = curveLibrary();
+    index = juce::jlimit (0, (int) lib.size() - 1, index);
+    Curve c = lib[(size_t) index];
+    if (index == customCurveIndex())
+    {
+        const auto cc = getCustom();
+        c.factors.clear();
+        for (auto& k : cc.corners)
+            if (k.enabled && k.tauUs > 0.0)
+                c.factors.push_back ({ (FactorType) juce::jlimit (0, 3, k.type), k.tauUs * 1e-6 });
+        c.ref = cc.refAt1k ? RefMode::At1kHz : RefMode::None;
+    }
+    return c;
+}
+
+void QualiaEQProcessor::parameterChanged (const juce::String&, float) { requestDesign(); }
+
+void QualiaEQProcessor::requestDesign()
+{
+    dirty = true;
+    worker.notify();
+}
+
+std::unique_ptr<QualiaEQProcessor::Engine> QualiaEQProcessor::buildEngine (double fs)
+{
+    const int ia = (int) pApplied->load(), iw = (int) pWanted->load();
+    const double infra = (double) pInfra->load();
+
+    auto snap = std::make_shared<DesignSnapshot>();
+    snap->applied = curveAt (ia);
+    snap->wanted = curveAt (iw);
+    snap->net = makeNet (snap->applied, snap->wanted);
+    snap->sampleRate = fs;
+    snap->infrasonicHz = infra;
+
+    const auto t0 = std::chrono::steady_clock::now();
+    auto d = designMinimumPhase (snap->net, fs, infra);
+    snap->designMs = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count();
+    snap->taps = (int) d.ir.size();
+
+    auto e = std::make_unique<Engine>();
+    e->conv = std::make_unique<PartitionedConvolver> (d.ir, blockSizeForRate (fs), 2);
+    snap->latency = e->conv->getLatency();
+
+    // realised response for display / verification
+    {
+        // fine frequency resolution (<= 0.1 Hz) so the display grid is not interpolation-limited
+        size_t N = 1 << 16;
+        while ((N < 4 * d.ir.size() || fs / (double) N > 0.1) && N < ((size_t) 1 << 22)) N <<= 1;
+        std::vector<double> x (N, 0.0);
+        for (size_t i = 0; i < d.ir.size() && i < N; ++i) x[i] = d.ir[i];
+        std::vector<std::complex<double>> X (N / 2 + 1);
+        pocketfft::r2c ({ N }, { sizeof (double) }, { sizeof (std::complex<double>) }, 0, true, x.data(), X.data(), 1.0);
+
+        const int G = 900;
+        const double f0 = 5.0, f1 = fs * 0.5 * 0.9995;
+        snap->gridHz.resize (G);
+        snap->realisedDb.resize (G);
+        snap->idealDb.resize (G);
+        double maxErr = 0.0;
+        const double top = std::min (20000.0, 0.45 * fs);
+        for (int i = 0; i < G; ++i)
+        {
+            const double hz = f0 * std::pow (f1 / f0, (double) i / (double) (G - 1));
+            const double bin = hz * (double) N / fs;
+            const size_t k0 = (size_t) bin;
+            const double fr = bin - (double) k0;
+            const double m = std::abs (X[k0]) * (1.0 - fr) + std::abs (X[std::min (k0 + 1, N / 2)]) * fr;
+            const double r = 20.0 * std::log10 (std::max (m, 1e-12));
+            const double id = 20.0 * std::log10 (std::max (idealMagnitude (snap->net, hz), 1e-12));
+            snap->gridHz[(size_t) i] = (float) hz;
+            snap->realisedDb[(size_t) i] = (float) r;
+            snap->idealDb[(size_t) i] = (float) id;
+        }
+        // precise error check on exact bins
+        for (size_t k = 1; k < N / 2; ++k)
+        {
+            const double hz = (double) k * fs / (double) N;
+            if (hz < 20.0) continue;
+            if (hz > top) break;
+            const double err = std::abs (20.0 * std::log10 (std::abs (X[k]) + 1e-300)
+                                         - 20.0 * std::log10 (idealMagnitude (snap->net, hz) + 1e-300));
+            maxErr = std::max (maxErr, err);
+        }
+        snap->maxErrAudioDb = maxErr;
+    }
+    e->snap = snap;
+    return e;
+}
+
+void QualiaEQProcessor::Worker::run()
+{
+    while (! threadShouldExit())
+    {
+        wait (250);
+        if (threadShouldExit()) break;
+        if (owner.dirty.exchange (false))
+        {
+            const double fs = owner.currentRate.load();
+            auto e = owner.buildEngine (fs);
+            if (fs != owner.currentRate.load())
+            {
+                owner.dirty = true; // rate changed meanwhile, redo
+                continue;
+            }
+            auto snap = e->snap;
+            {
+                std::lock_guard<std::mutex> l (owner.pendingMutex);
+                owner.pending = std::move (e); // a superseded pending engine is freed here
+            }
+            std::atomic_store (&owner.snapshot, snap);
+            ++owner.designVersion;
+        }
+        std::vector<std::unique_ptr<Engine>> dead;
+        {
+            std::lock_guard<std::mutex> l (owner.pendingMutex);
+            for (auto& g : owner.graveyard) dead.push_back (std::move (g));
+            owner.graveyard.clear();
+        }
+        dead.clear(); // freed off the audio thread
+    }
+}
+
+void QualiaEQProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    currentRate = sampleRate;
+    currentBlock = samplesPerBlock;
+
+    auto e = buildEngine (sampleRate);
+    {
+        std::lock_guard<std::mutex> l (pendingMutex);
+        pending.reset();
+        if (incoming) graveyard.push_back (std::move (incoming));
+        if (retiring) graveyard.push_back (std::move (retiring));
+        if (active) graveyard.push_back (std::move (active));
+    }
+    active = std::move (e);
+    dirty = false;
+    std::atomic_store (&snapshot, active->snap);
+    ++designVersion;
+    worker.notify();
+
+    const int B = active->conv->getLatency();
+    setLatencySamples (B);
+
+    const int maxBlock = std::max (samplesPerBlock, 512);
+    work.setSize (4, maxBlock);
+    workNew.setSize (2, maxBlock);
+    delayBuf.setSize (4, B); // 0-1: unprocessed-path delay, 2-3: bypass delay
+    delayBuf.clear();
+    delayPos = bypassPos = 0;
+    monoTmp.assign ((size_t) maxBlock, 0.0f);
+    warmCount = fadePos = 0;
+
+    outGain.reset (sampleRate, 0.03);
+    outGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pGain->load()));
+}
+
+double QualiaEQProcessor::getTailLengthSeconds() const
+{
+    auto s = getSnapshot();
+    return s ? (double) s->taps / s->sampleRate : 0.0;
+}
+
+void QualiaEQProcessor::runFilter (Engine& e, float* a, float* b, int n)
+{
+    float* d[2] = { a, b };
+    e.conv->process (d, 2, n);
+}
+
+void QualiaEQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+    const int n = buffer.getNumSamples();
+    const int nCh = std::min (buffer.getNumChannels(), getTotalNumOutputChannels());
+    numChannelsActive = nCh;
+    if (n == 0 || nCh == 0 || active == nullptr) return;
+
+    // input meters + analyser
+    for (int ch = 0; ch < std::min (nCh, 2); ++ch)
+        peakIn[(size_t) ch] = std::max (peakIn[(size_t) ch].load(), buffer.getMagnitude (ch, 0, n));
+
+    // pick up a newly designed engine
+    if (incoming == nullptr && pendingMutex.try_lock())
+    {
+        if (pending != nullptr)
+        {
+            if (pending->snap->sampleRate == currentRate.load())
+            {
+                incoming = std::move (pending);
+                warmCount = fadePos = 0;
+            }
+            else
+                graveyard.push_back (std::move (pending));
+        }
+        pendingMutex.unlock();
+    }
+
+    const int B = active->conv->getLatency();
+    const auto mode = nCh < 2 ? ChannelMode::Stereo : (ChannelMode) (int) pMode->load();
+    outGain.setTargetValue (juce::Decibels::decibelsToGain (pGain->load()));
+
+    int done = 0;
+    while (done < n)
+    {
+        const int m = std::min (n - done, work.getNumSamples());
+        float* L = buffer.getWritePointer (0) + done;
+        float* R = nCh > 1 ? buffer.getWritePointer (1) + done : nullptr;
+        float* a = work.getWritePointer (0);
+        float* b = work.getWritePointer (1);
+        float* dA = work.getWritePointer (2);
+        float* dB = work.getWritePointer (3);
+
+        // analyser input (mono sum)
+        for (int i = 0; i < m; ++i) monoTmp[(size_t) i] = R ? 0.5f * (L[i] + R[i]) : L[i];
+        analyserIn.push (monoTmp.data(), m);
+
+        // route
+        for (int i = 0; i < m; ++i)
+        {
+            const float l = L[i], r = R ? R[i] : 0.0f;
+            switch (mode)
+            {
+                case ChannelMode::Stereo:   a[i] = l; b[i] = r; break;
+                case ChannelMode::MonoSum:  a[i] = 0.5f * (l + r); b[i] = 0.0f; break;
+                case ChannelMode::MidOnly:
+                case ChannelMode::SideOnly: a[i] = 0.5f * (l + r); b[i] = 0.5f * (l - r); break;
+                case ChannelMode::LeftOnly:
+                case ChannelMode::RightOnly: a[i] = l; b[i] = r; break;
+            }
+        }
+        // latency-matched copies for channels left unprocessed
+        {
+            float* r0 = delayBuf.getWritePointer (0);
+            float* r1 = delayBuf.getWritePointer (1);
+            int p = delayPos;
+            for (int i = 0; i < m; ++i)
+            {
+                dA[i] = r0[p]; r0[p] = a[i];
+                dB[i] = r1[p]; r1[p] = b[i];
+                if (++p == B) p = 0;
+            }
+            delayPos = p;
+        }
+
+        if (incoming != nullptr)
+        {
+            float* an = workNew.getWritePointer (0);
+            float* bn = workNew.getWritePointer (1);
+            std::copy (a, a + m, an);
+            std::copy (b, b + m, bn);
+            runFilter (*active, a, b, m);
+            runFilter (*incoming, an, bn, m);
+
+            const int warmNeeded = incoming->conv->getIRLength() + B;
+            bool finished = false;
+            for (int i = 0; i < m; ++i)
+            {
+                if (warmCount < warmNeeded) { ++warmCount; continue; }
+                if (fadePos < fadeLen)
+                {
+                    const float g = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::pi * (float) fadePos / (float) fadeLen);
+                    a[i] += g * (an[i] - a[i]);
+                    b[i] += g * (bn[i] - b[i]);
+                    ++fadePos;
+                }
+                else { a[i] = an[i]; b[i] = bn[i]; finished = true; }
+            }
+            if (fadePos >= fadeLen) finished = true;
+            if (finished)
+            {
+                retiring = std::move (active);
+                active = std::move (incoming);
+            }
+        }
+        else
+            runFilter (*active, a, b, m);
+
+        // hand the replaced engine to the worker thread for deletion
+        if (retiring != nullptr && pendingMutex.try_lock())
+        {
+            graveyard.push_back (std::move (retiring));
+            pendingMutex.unlock();
+        }
+
+        // de-route
+        for (int i = 0; i < m; ++i)
+        {
+            const float g = outGain.getNextValue();
+            float l = 0, r = 0;
+            switch (mode)
+            {
+                case ChannelMode::Stereo:   l = a[i]; r = b[i]; break;
+                case ChannelMode::MonoSum:  l = r = a[i]; break;
+                case ChannelMode::MidOnly:  l = a[i] + dB[i]; r = a[i] - dB[i]; break;
+                case ChannelMode::SideOnly: l = dA[i] + b[i]; r = dA[i] - b[i]; break;
+                case ChannelMode::LeftOnly: l = a[i]; r = dB[i]; break;
+                case ChannelMode::RightOnly: l = dA[i]; r = b[i]; break;
+            }
+            L[i] = l * g;
+            if (R) R[i] = r * g;
+        }
+
+        for (int i = 0; i < m; ++i) monoTmp[(size_t) i] = R ? 0.5f * (L[i] + R[i]) : L[i];
+        analyserOut.push (monoTmp.data(), m);
+        done += m;
+    }
+
+    for (int ch = 0; ch < std::min (nCh, 2); ++ch)
+        peakOut[(size_t) ch] = std::max (peakOut[(size_t) ch].load(), buffer.getMagnitude (ch, 0, n));
+    for (int ch = nCh; ch < buffer.getNumChannels(); ++ch) buffer.clear (ch, 0, n);
+}
+
+void QualiaEQProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    // keep the reported latency while bypassed
+    if (active == nullptr || delayBuf.getNumSamples() == 0) return;
+    const int B = delayBuf.getNumSamples();
+    const int n = buffer.getNumSamples();
+    for (int ch = 0; ch < std::min (buffer.getNumChannels(), 2); ++ch)
+    {
+        float* d = buffer.getWritePointer (ch);
+        float* r = delayBuf.getWritePointer (2 + ch);
+        int p = bypassPos;
+        for (int i = 0; i < n; ++i)
+        {
+            const float x = d[i];
+            d[i] = r[p];
+            r[p] = x;
+            if (++p == B) p = 0;
+        }
+        if (ch == std::min (buffer.getNumChannels(), 2) - 1) bypassPos = p;
+    }
+}
+
+void QualiaEQProcessor::getStateInformation (juce::MemoryBlock& dest)
+{
+    auto state = apvts.copyState();
+    juce::ValueTree c ("Custom");
+    const auto cc = getCustom();
+    c.setProperty ("refAt1k", cc.refAt1k, nullptr);
+    for (auto& k : cc.corners)
+    {
+        juce::ValueTree t ("Corner");
+        t.setProperty ("enabled", k.enabled, nullptr);
+        t.setProperty ("type", k.type, nullptr);
+        t.setProperty ("tauUs", k.tauUs, nullptr);
+        c.appendChild (t, nullptr);
+    }
+    state.removeChild (state.getChildWithName ("Custom"), nullptr);
+    state.removeChild (state.getChildWithName ("UI"), nullptr);
+    state.appendChild (c, nullptr);
+    state.appendChild (uiState.createCopy(), nullptr);
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, dest);
+}
+
+void QualiaEQProcessor::setStateInformation (const void* data, int size)
+{
+    auto xml = getXmlFromBinary (data, size);
+    if (xml == nullptr) return;
+    auto state = juce::ValueTree::fromXml (*xml);
+    if (! state.isValid()) return;
+
+    if (auto c = state.getChildWithName ("Custom"); c.isValid())
+    {
+        CustomCurveData cc;
+        cc.refAt1k = (bool) c.getProperty ("refAt1k", false);
+        for (int i = 0; i < (int) cc.corners.size(); ++i)
+        {
+            auto t = c.getChild (i);
+            if (! t.isValid()) { cc.corners[(size_t) i] = {}; continue; }
+            cc.corners[(size_t) i] = { (bool) t.getProperty ("enabled", false), (int) t.getProperty ("type", 0),
+                                       (double) t.getProperty ("tauUs", 50.0) };
+        }
+        std::lock_guard<std::mutex> l (customMutex);
+        custom = cc;
+    }
+    if (auto u = state.getChildWithName ("UI"); u.isValid())
+        uiState.copyPropertiesAndChildrenFrom (u, nullptr);
+
+    state.removeChild (state.getChildWithName ("Custom"), nullptr);
+    state.removeChild (state.getChildWithName ("UI"), nullptr);
+    apvts.replaceState (state);
+    requestDesign();
+}
+
+juce::AudioProcessorEditor* QualiaEQProcessor::createEditor() { return new QualiaEQEditor (*this); }
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new qeq::QualiaEQProcessor(); }
