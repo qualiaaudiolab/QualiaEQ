@@ -40,7 +40,7 @@ jobs:
           name: QualiaEQ-Windows-x64
           path: dist/QualiaEQ-Windows-x64.zip
 
-          - name: Read version
+      - name: Read version
         id: ver
         shell: pwsh
         run: |
