@@ -135,6 +135,7 @@ void OfflineRenderer::run()
 
     // metadata: keep the source's, append a BWF coding-history line (EBU R98 style)
     juce::StringPairArray meta = reader->metadataValues;
+    if (settings.writeCodingHistory)
     {
         juce::String hist = meta[juce::WavAudioFormat::bwavCodingHistory];
         if (hist.isNotEmpty() && ! hist.endsWith ("\r\n")) hist << "\r\n";

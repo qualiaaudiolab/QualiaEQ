@@ -244,6 +244,18 @@ static int selfTest()
         check ("offline: BWF description kept", rd->metadataValues[juce::WavAudioFormat::bwavDescription] == "unit test" ? 0.0 : 1.0);
         check ("offline: coding history appended", hist.contains ("T=test") && hist.contains ("QualiaEQ") ? 0.0 : 1.0);
 
+        // coding history switched off: source metadata kept, no QualiaEQ line
+        {
+            auto rs3 = rs; rs3.writeCodingHistory = false;
+            auto out3 = dir.getChildFile ("nohist.wav");
+            OfflineRenderer job3 (src, out3, rs3, OutFormat::Float32);
+            job3.startThread();
+            while (! job3.finished.load()) juce::Thread::sleep (10);
+            std::unique_ptr<juce::AudioFormatReader> rd3 (fm.createReaderFor (out3));
+            const auto h3 = rd3 ? rd3->metadataValues[juce::WavAudioFormat::bwavCodingHistory] : juce::String();
+            check ("offline: BWF history off -> source history only", rd3 && h3.contains ("T=test") && ! h3.contains ("QualiaEQ") ? 0.0 : 1.0);
+        }
+
         // 16-bit, unique naming
         auto out2 = uniqueOutputFile (dir, name);
         OfflineRenderer job2 (src, out2, rs, OutFormat::Int16);

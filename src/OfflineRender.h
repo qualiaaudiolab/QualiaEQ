@@ -12,6 +12,7 @@ struct RenderSettings
     double infrasonicHz = 6.0;
     float gainDb = 0.0f;
     ChannelMode mode = ChannelMode::Stereo;
+    bool writeCodingHistory = true; // append the processing to the BWF coding history
 };
 
 enum class OutFormat { SameAsSource = 0, Int16, Int24, Float32 };

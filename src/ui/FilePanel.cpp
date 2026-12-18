@@ -80,6 +80,30 @@ void IconButton::paintButton (juce::Graphics& g, bool over, bool down)
     }
 }
 
+// ------------------------------------------------------------ ClockDisplay
+void ClockDisplay::paint (juce::Graphics& g)
+{
+    const auto& P = laf.pal();
+    auto font = Fonts::get().regular (24.0f);
+    g.setFont (font);
+    g.setColour (P.text);
+    // cell width = widest digit; separators get a narrower fixed cell
+    float digitW = 0.0f;
+    for (auto c : juce::String ("0123456789"))
+        digitW = std::max (digitW, juce::GlyphArrangement::getStringWidth (font, juce::String::charToString (c)));
+    const float sepW = digitW * 0.55f;
+    float total = 0.0f;
+    for (auto c : text) total += juce::CharacterFunctions::isDigit (c) ? digitW : sepW;
+    float x = (float) getWidth() - total;
+    const float h = (float) getHeight();
+    for (auto c : text)
+    {
+        const float w = juce::CharacterFunctions::isDigit (c) ? digitW : sepW;
+        g.drawText (juce::String::charToString (c), juce::Rectangle<float> (x, 0.0f, w, h), juce::Justification::centred, false);
+        x += w;
+    }
+}
+
 // ------------------------------------------------------------ WaveformView
 WaveformView::WaveformView (QualiaLookAndFeel& l, QualiaEQProcessor& p) : laf (l), proc (p)
 {
@@ -269,10 +293,9 @@ FilePanel::FilePanel (QualiaLookAndFeel& l, QualiaEQProcessor& p, juce::Properti
     fileInfo.setFont (Fonts::get().regular (11.5f));
     fileName.setMinimumHorizontalScale (0.6f);
     fileInfo.setMinimumHorizontalScale (0.6f);
-    clock.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 24.0f, juce::Font::plain)));
-    clock.setJustificationType (juce::Justification::centredRight);
-    clock.setText (clockText (0), juce::dontSendNotification);
-    for (auto* lab : { &fileName, &fileInfo, &clock, &nameLabel, &preview, &status })
+    clock.setText (clockText (0));
+    addAndMakeVisible (clock);
+    for (auto* lab : { &fileName, &fileInfo, &nameLabel, &preview, &status })
         addAndMakeVisible (*lab);
 
     // naming + output
@@ -290,6 +313,11 @@ FilePanel::FilePanel (QualiaLookAndFeel& l, QualiaEQProcessor& p, juce::Properti
     addAndMakeVisible (tagText);
     addCurves.setTooltip ("Add the operation and curves, e.g. dec-CDemph5015 or RIAA-to-Columbia78");
     addExtras.setTooltip ("Add the channel mode (if not Stereo) and output gain (if not 0 dB)");
+    writeBwf.setTooltip ("Write the processing (curves, time constants, infrasonic limit, channel mode, gain,\n"
+                         "QualiaEQ version) as a new line in the output file's BWF coding history.\n"
+                         "The source file's own BWF metadata is always kept.");
+    writeBwf.onClick = [this] { saveOptions(); };
+    addAndMakeVisible (writeBwf);
     addCurves.onClick = [this] { saveOptions(); };
     addExtras.onClick = [this] { saveOptions(); };
     addAndMakeVisible (addCurves);
@@ -341,6 +369,7 @@ FilePanel::FilePanel (QualiaLookAndFeel& l, QualiaEQProcessor& p, juce::Properti
         addCurves.setToggleState (props->getBoolValue ("nameCurves", true), juce::dontSendNotification);
         addExtras.setToggleState (props->getBoolValue ("nameExtras", true), juce::dontSendNotification);
         formatBox.setSelectedId (props->getIntValue ("outFormat", 1), juce::dontSendNotification);
+        writeBwf.setToggleState (props->getBoolValue ("bwfHistory", true), juce::dontSendNotification);
         customFolder = juce::File (props->getValue ("outFolder", {}));
     }
     else
@@ -350,6 +379,7 @@ FilePanel::FilePanel (QualiaLookAndFeel& l, QualiaEQProcessor& p, juce::Properti
         addCurves.setToggleState (true, juce::dontSendNotification);
         addExtras.setToggleState (true, juce::dontSendNotification);
         formatBox.setSelectedId (1, juce::dontSendNotification);
+        writeBwf.setToggleState (true, juce::dontSendNotification);
     }
 
     if (proc.loadedFile.existsAsFile())
@@ -374,7 +404,7 @@ void FilePanel::applyPalette()
     nameLabel.setColour (juce::Label::textColourId, P.textDim);
     listenLabel.setColour (juce::Label::textColourId, P.textDim);
     preview.setColour (juce::Label::textColourId, P.accentText);
-    clock.setColour (juce::Label::textColourId, P.text);
+    clock.repaint();
     fileName.setColour (juce::Label::textColourId, P.text);
     status.setColour (juce::Label::textColourId, P.textDim);
     progress.setColour (juce::ProgressBar::foregroundColourId, P.accent);
@@ -409,6 +439,7 @@ void FilePanel::saveOptions()
         props->setValue ("nameCurves", addCurves.getToggleState());
         props->setValue ("nameExtras", addExtras.getToggleState());
         props->setValue ("outFormat", formatBox.getSelectedId());
+        props->setValue ("bwfHistory", writeBwf.getToggleState());
         props->setValue ("outFolder", customFolder.getFullPathName());
         props->saveIfNeeded();
     }
@@ -522,7 +553,7 @@ void FilePanel::startRender()
 {
     if (! proc.loadedFile.existsAsFile()) { openDialog(); return; }
     const auto s = proc.currentSettings();
-    RenderSettings rs { s.applied, s.wanted, s.infrasonicHz, s.gainDb, s.mode };
+    RenderSettings rs { s.applied, s.wanted, s.infrasonicHz, s.gainDb, s.mode, writeBwf.getToggleState() };
     auto folder = outputFolder();
     if (! folder.isDirectory() || ! folder.hasWriteAccess())
     {
@@ -545,7 +576,7 @@ void FilePanel::tick()
     playButton.setIcon (playing ? IconButton::Icon::Pause : IconButton::Icon::Play);
     playButton.setButtonText (playing ? "PAUSE" : "PLAY");
     playButton.setToggleState (playing, juce::dontSendNotification);
-    clock.setText (clockText (proc.transport.getCurrentPosition()), juce::dontSendNotification);
+    clock.setText (clockText (proc.transport.getCurrentPosition()));
     wave.tick (followButton.getToggleState());
 
     if (info.ok)
@@ -673,6 +704,8 @@ void FilePanel::resized()
     bottom.removeFromLeft (10);
     addCurves.setBounds (bottom.removeFromLeft (76));
     addExtras.setBounds (bottom.removeFromLeft (100));
+    bottom.removeFromLeft (6);
+    writeBwf.setBounds (bottom.removeFromLeft (106));
 
     processButton.setBounds (bottom.removeFromRight (130));
     bottom.removeFromRight (6);

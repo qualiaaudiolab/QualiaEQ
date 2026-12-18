@@ -17,6 +17,18 @@ public:
     Icon icon;
 };
 
+// Clock with fixed-width character cells: digits never move, whatever the font.
+class ClockDisplay : public juce::Component
+{
+public:
+    explicit ClockDisplay (QualiaLookAndFeel& l) : laf (l) {}
+    void setText (const juce::String& t) { if (t != text) { text = t; repaint(); } }
+    void paint (juce::Graphics&) override;
+private:
+    QualiaLookAndFeel& laf;
+    juce::String text;
+};
+
 class WaveformView : public juce::Component, private juce::ChangeListener
 {
 public:
@@ -81,13 +93,14 @@ private:
     juce::TextButton listenSt { "ST" }, listenL { "L" }, listenR { "R" };
     juce::Label listenLabel;
     void setListen (int mode);
-    juce::Label fileName, fileInfo, clock;
+    juce::Label fileName, fileInfo;
+    ClockDisplay clock { laf };
     WaveformView wave;
 
     juce::Label nameLabel, preview, status;
     juce::TextButton prefixButton { "PREFIX" }, suffixButton { "SUFFIX" };
     juce::TextEditor tagText;
-    juce::ToggleButton addCurves { "Curves" }, addExtras { "Mode/gain" };
+    juce::ToggleButton addCurves { "Curves" }, addExtras { "Mode/gain" }, writeBwf { "BWF history" };
     juce::ComboBox formatBox;
     juce::TextButton folderButton, processButton { "PROCESS FILE" }, revealButton { "SHOW" };
     double progressValue = 0.0;
