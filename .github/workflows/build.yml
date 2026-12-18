@@ -46,6 +46,7 @@ jobs:
         with:
           files: dist/QualiaEQ-Windows-x64.zip
           name: QualiaEQ ${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
           body: |
             Windows x64 VST3 + standalone.
 
