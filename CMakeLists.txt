@@ -70,6 +70,17 @@ if (MSVC)
     target_compile_options(QualiaEQ PRIVATE /bigobj)
 endif()
 
+# ASIO for the standalone app (Windows). Point QEQ_ASIO_SDK_DIR at the Steinberg ASIO SDK
+# folder that contains common/iasiodrv.h.
+set(QEQ_ASIO_SDK_DIR "" CACHE PATH "Steinberg ASIO SDK root (contains common/iasiodrv.h)")
+if (WIN32 AND QEQ_ASIO_SDK_DIR AND EXISTS "${QEQ_ASIO_SDK_DIR}/common/iasiodrv.h")
+    message(STATUS "QualiaEQ: ASIO enabled (${QEQ_ASIO_SDK_DIR})")
+    target_compile_definitions(QualiaEQ PUBLIC JUCE_ASIO=1)
+    target_include_directories(QualiaEQ PUBLIC "${QEQ_ASIO_SDK_DIR}/common")
+elseif (WIN32)
+    message(WARNING "QualiaEQ: ASIO SDK not found - standalone will have no ASIO")
+endif()
+
 # ---- offline accuracy verification (no JUCE) ----
 add_executable(qeq_verify tools/verify.cpp ${QEQ_DSP_SOURCES})
 target_compile_definitions(qeq_verify PRIVATE POCKETFFT_NO_MULTITHREADING=1)

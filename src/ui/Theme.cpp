@@ -101,8 +101,10 @@ void QualiaLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b
 {
     auto r = b.getLocalBounds().toFloat().reduced (0.5f);
     const bool on = b.getToggleState();
+    const bool warn = (bool) b.getProperties().getWithDefault ("warn", false);
+    const auto onColour = warn ? palette.warn : palette.accent;
     const float rad = 4.0f;
-    auto fill = on ? palette.accent : palette.graphBg;
+    auto fill = on ? onColour : palette.graphBg;
     if (! on && (over || down)) fill = palette.accentSoft;
     g.setColour (fill);
 
@@ -110,7 +112,7 @@ void QualiaLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b
     juce::Path p;
     p.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), r.getHeight(), rad, rad, L, R, L, R);
     g.fillPath (p);
-    g.setColour (on ? palette.accent : palette.panelEdge);
+    g.setColour (on ? onColour : palette.panelEdge);
     g.strokePath (p, juce::PathStrokeType (1.0f));
 }
 
@@ -118,7 +120,8 @@ void QualiaLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, 
 {
     g.setFont (getTextButtonFont (b, b.getHeight()));
     const bool on = b.getToggleState();
-    g.setColour (on ? juce::Colour (0xff0f1a14) : palette.text.withAlpha (b.isEnabled() ? 1.0f : 0.4f));
+    const bool warn = (bool) b.getProperties().getWithDefault ("warn", false);
+    g.setColour (on ? (warn ? juce::Colours::white : juce::Colour (0xff0f1a14)) : palette.text.withAlpha (b.isEnabled() ? 1.0f : 0.4f));
     g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (4, 0), juce::Justification::centred, 1);
 }
 

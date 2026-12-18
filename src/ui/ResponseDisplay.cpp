@@ -286,6 +286,18 @@ void ResponseDisplay::paint (juce::Graphics& g)
 
     drawErrorStrip (g);
 
+    if (bypassed)
+    {
+        g.setColour (P.graphBg.withAlpha (0.55f));
+        g.fillRect (plot);
+        auto tag = juce::Rectangle<float> (0, 0, 120, 26).withCentre (plot.getCentre());
+        g.setColour (P.warn);
+        g.fillRoundedRectangle (tag, 4.0f);
+        g.setColour (juce::Colours::white);
+        g.setFont (F.semibold (13.0f));
+        g.drawText ("BYPASSED", tag, juce::Justification::centred);
+    }
+
     // hover readout
     if (hover && plot.contains (*hover))
     {

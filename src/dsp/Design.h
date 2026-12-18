@@ -42,6 +42,7 @@ namespace qeq
     // correct digital equivalent (no pre-ringing, no added delay).
     DesignResult designMinimumPhase (const NetCurve& n, double sampleRate, double infrasonicHz);
 
-    // Fixed partition / latency size for a given sample rate.
-    int blockSizeForRate (double sampleRate);
+    // Partition / latency size for a given sample rate.
+    // Normal: ~10.7 ms. Low latency: ~2.7 ms (4x the partitions, more CPU).
+    int blockSizeForRate (double sampleRate, bool lowLatency = false);
 }

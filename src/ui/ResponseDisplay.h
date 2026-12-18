@@ -14,6 +14,7 @@ public:
 
     void setSnapshot (std::shared_ptr<const DesignSnapshot> s) { snap = std::move (s); repaint(); }
     void setAnalyser (const AnalyserSettings& s) { an = s; }
+    void setBypassed (bool b) { if (b != bypassed) { bypassed = b; repaint(); } }
     const AnalyserSettings& analyserSettings() const { return an; }
     // pulls analyser data from the processor's FIFOs; returns true if something changed
     bool pollAnalyser (QualiaEQProcessor& p);
@@ -40,5 +41,6 @@ private:
     juce::Rectangle<float> plot, errPlot;
     double fMin = 10.0, fMax = 24000.0, range = 12.0;
     std::optional<juce::Point<float>> hover;
+    bool bypassed = false;
 };
 }

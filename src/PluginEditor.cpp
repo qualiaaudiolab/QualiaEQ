@@ -321,6 +321,23 @@ QualiaEQEditor::QualiaEQEditor (QualiaEQProcessor& p) : AudioProcessorEditor (p)
     });
     modeAttachment->sendInitialUpdate();
 
+    bypassButton.setClickingTogglesState (true);
+    bypassButton.getProperties().set ("warn", true);
+    bypassButton.setTooltip ("Bypass (latency-compensated, click-free). Also follows the host's bypass.");
+    bypassAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "bypass", bypassButton);
+    addAndMakeVisible (bypassButton);
+
+    latencyButton.setClickingTogglesState (false);
+    latencyButton.setToggleState (p.isLowLatency(), juce::dontSendNotification);
+    latencyButton.setTooltip ("Low latency: about 2.7 ms instead of 10.7 ms, at a higher CPU cost.\n"
+                              "Identical filter and accuracy. Useful for monitoring / the standalone app.");
+    latencyButton.onClick = [this]
+    {
+        proc.setLowLatency (! proc.isLowLatency());
+        latencyButton.setToggleState (proc.isLowLatency(), juce::dontSendNotification);
+    };
+    addAndMakeVisible (latencyButton);
+
     analyserButton.onClick = [this] { showAnalyserMenu(); };
     themeButton.onClick = [this] { applyTheme (! dark); };
     addAndMakeVisible (analyserButton);
@@ -582,7 +599,10 @@ void QualiaEQEditor::timerCallback()
         netTable.setSnapshot (s);
         updateSummary();
     }
+    if (latencyButton.getToggleState() != proc.isLowLatency())
+        latencyButton.setToggleState (proc.isLowLatency(), juce::dontSendNotification);
     if (display.pollAnalyser (proc)) display.repaint();
+    display.setBypassed (bypassButton.getToggleState());
     meters.update (proc);
 }
 
@@ -624,11 +644,15 @@ void QualiaEQEditor::resized()
     // header controls
     {
         auto h = header.reduced (14, 12);
-        themeButton.setBounds (h.removeFromRight (70));
+        themeButton.setBounds (h.removeFromRight (64));
         h.removeFromRight (8);
-        analyserButton.setBounds (h.removeFromRight (96));
-        const int segW = 66, total = segW * (int) modeButtons.size();
-        int x = getWidth() / 2 - total / 2 + 40;
+        analyserButton.setBounds (h.removeFromRight (92));
+        h.removeFromRight (8);
+        latencyButton.setBounds (h.removeFromRight (104));
+        h.removeFromRight (8);
+        bypassButton.setBounds (h.removeFromRight (78));
+        const int segW = 62, total = segW * (int) modeButtons.size();
+        int x = std::max (290, (h.getX() + h.getRight()) / 2 - total / 2 + 40);
         for (auto& b : modeButtons) { b.setBounds (x, h.getY(), segW, h.getHeight()); x += segW; }
     }
 

@@ -102,6 +102,8 @@ private:
     std::array<juce::TextButton, 6> modeButtons;
     std::unique_ptr<juce::ParameterAttachment> modeAttachment;
     juce::TextButton analyserButton { "ANALYSER" }, themeButton;
+    juce::TextButton bypassButton { "BYPASS" }, latencyButton { "LOW LATENCY" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAtt;
 
     ui::Card curveCard { laf, "CURVES" }, tcCard { laf, "TIME CONSTANTS" }, outCard { laf, "OUTPUT" };
     juce::Label appliedLabel, wantedLabel, summary, infoLine;

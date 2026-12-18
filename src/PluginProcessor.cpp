@@ -22,6 +22,7 @@ static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
                                                   AudioParameterFloatAttributes().withLabel ("dB")));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "mode", 1 }, "Channel mode",
                                                    QualiaEQProcessor::channelModeNames(), 0));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "bypass", 1 }, "Bypass", false));
     return l;
 }
 
@@ -48,6 +49,7 @@ QualiaEQProcessor::QualiaEQProcessor()
     pInfra   = apvts.getRawParameterValue ("infra");
     pGain    = apvts.getRawParameterValue ("gain");
     pMode    = apvts.getRawParameterValue ("mode");
+    pBypass  = apvts.getRawParameterValue ("bypass");
     for (auto id : { "applied", "wanted", "infra" })
         apvts.addParameterListener (id, this);
     for (auto& p : peakIn) p = 0.0f;
@@ -134,7 +136,7 @@ std::unique_ptr<QualiaEQProcessor::Engine> QualiaEQProcessor::buildEngine (doubl
     snap->taps = (int) d.ir.size();
 
     auto e = std::make_unique<Engine>();
-    e->conv = std::make_unique<PartitionedConvolver> (d.ir, blockSizeForRate (fs), 2);
+    e->conv = std::make_unique<PartitionedConvolver> (d.ir, blockSizeForRate (fs, lowLatency.load()), 2);
     snap->latency = e->conv->getLatency();
 
     // realised response for display / verification
@@ -235,20 +237,49 @@ void QualiaEQProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     ++designVersion;
     worker.notify();
 
-    const int B = active->conv->getLatency();
-    setLatencySamples (B);
+    allocateBuffers (active->conv->getLatency(), samplesPerBlock);
+    outGain.reset (sampleRate, 0.03);
+    outGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pGain->load()));
+    bypassMix.reset (sampleRate, 0.03);
+    bypassMix.setCurrentAndTargetValue (pBypass->load() > 0.5f ? 1.0f : 0.0f);
+    prepared = true;
+}
 
+void QualiaEQProcessor::allocateBuffers (int B, int samplesPerBlock)
+{
+    setLatencySamples (B);
     const int maxBlock = std::max (samplesPerBlock, 512);
-    work.setSize (4, maxBlock);
+    work.setSize (6, maxBlock);    // 0-1 routed, 2-3 delayed routed, 4-5 delayed dry (bypass)
     workNew.setSize (2, maxBlock);
-    delayBuf.setSize (4, B); // 0-1: unprocessed-path delay, 2-3: bypass delay
+    delayBuf.setSize (4, B);       // 0-1: unprocessed-path delay, 2-3: dry/bypass delay
     delayBuf.clear();
     delayPos = bypassPos = 0;
     monoTmp.assign ((size_t) maxBlock, 0.0f);
     warmCount = fadePos = 0;
+}
 
-    outGain.reset (sampleRate, 0.03);
-    outGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pGain->load()));
+void QualiaEQProcessor::setLowLatency (bool shouldBeLow)
+{
+    if (lowLatency.load() == shouldBeLow) return;
+    lowLatency = shouldBeLow;
+    if (! prepared) { requestDesign(); return; }
+
+    // the latency changes, so swap engines synchronously with processing suspended
+    auto e = buildEngine (currentRate.load());
+    suspendProcessing (true);
+    {
+        std::lock_guard<std::mutex> l (pendingMutex);
+        pending.reset();
+        if (incoming) graveyard.push_back (std::move (incoming));
+        if (retiring) graveyard.push_back (std::move (retiring));
+        if (active) graveyard.push_back (std::move (active));
+    }
+    active = std::move (e);
+    allocateBuffers (active->conv->getLatency(), currentBlock.load());
+    std::atomic_store (&snapshot, active->snap);
+    ++designVersion;
+    suspendProcessing (false);
+    worker.notify();
 }
 
 double QualiaEQProcessor::getTailLengthSeconds() const
@@ -294,6 +325,7 @@ void QualiaEQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     const int B = active->conv->getLatency();
     const auto mode = nCh < 2 ? ChannelMode::Stereo : (ChannelMode) (int) pMode->load();
     outGain.setTargetValue (juce::Decibels::decibelsToGain (pGain->load()));
+    bypassMix.setTargetValue (pBypass->load() > 0.5f ? 1.0f : 0.0f);
 
     int done = 0;
     while (done < n)
@@ -305,6 +337,22 @@ void QualiaEQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         float* b = work.getWritePointer (1);
         float* dA = work.getWritePointer (2);
         float* dB = work.getWritePointer (3);
+        float* dryL = work.getWritePointer (4);
+        float* dryR = work.getWritePointer (5);
+
+        // latency-aligned copy of the untouched input, for bypass
+        {
+            float* r0 = delayBuf.getWritePointer (2);
+            float* r1 = delayBuf.getWritePointer (3);
+            int p = bypassPos;
+            for (int i = 0; i < m; ++i)
+            {
+                dryL[i] = r0[p]; r0[p] = L[i];
+                dryR[i] = r1[p]; r1[p] = R ? R[i] : 0.0f;
+                if (++p == B) p = 0;
+            }
+            bypassPos = p;
+        }
 
         // analyser input (mono sum)
         for (int i = 0; i < m; ++i) monoTmp[(size_t) i] = R ? 0.5f * (L[i] + R[i]) : L[i];
@@ -392,8 +440,9 @@ void QualiaEQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
                 case ChannelMode::LeftOnly: l = a[i]; r = dB[i]; break;
                 case ChannelMode::RightOnly: l = dA[i]; r = b[i]; break;
             }
-            L[i] = l * g;
-            if (R) R[i] = r * g;
+            const float bm = bypassMix.getNextValue();
+            L[i] = l * g + bm * (dryL[i] - l * g);
+            if (R) R[i] = r * g + bm * (dryR[i] - r * g);
         }
 
         for (int i = 0; i < m; ++i) monoTmp[(size_t) i] = R ? 0.5f * (L[i] + R[i]) : L[i];
@@ -446,6 +495,7 @@ void QualiaEQProcessor::getStateInformation (juce::MemoryBlock& dest)
     state.removeChild (state.getChildWithName ("UI"), nullptr);
     state.appendChild (c, nullptr);
     state.appendChild (uiState.createCopy(), nullptr);
+    state.setProperty ("lowLatency", lowLatency.load(), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, dest);
 }
@@ -476,7 +526,10 @@ void QualiaEQProcessor::setStateInformation (const void* data, int size)
 
     state.removeChild (state.getChildWithName ("Custom"), nullptr);
     state.removeChild (state.getChildWithName ("UI"), nullptr);
+    const bool low = (bool) state.getProperty ("lowLatency", false);
+    state.removeProperty ("lowLatency", nullptr);
     apvts.replaceState (state);
+    setLowLatency (low);
     requestDesign();
 }
 

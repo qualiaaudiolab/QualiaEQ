@@ -129,12 +129,13 @@ double targetMagnitude (const NetCurve& n, double hz, double infrasonicHz)
     return idealMagnitude (n, hz) / std::sqrt (1.0 + std::pow (r, 2.0 * order)); // Butterworth magnitude
 }
 
-int blockSizeForRate (double fs)
+int blockSizeForRate (double fs, bool lowLatency)
 {
-    if (fs <= 50000.0)  return 512;
-    if (fs <= 100000.0) return 1024;
-    if (fs <= 200000.0) return 2048;
-    return 4096;
+    int b = 4096;
+    if (fs <= 50000.0)       b = 512;
+    else if (fs <= 100000.0) b = 1024;
+    else if (fs <= 200000.0) b = 2048;
+    return lowLatency ? b / 4 : b;
 }
 
 DesignResult designMinimumPhase (const NetCurve& n, double fs, double infrasonicHz)

@@ -83,6 +83,12 @@ public:
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
+    juce::AudioProcessorParameter* getBypassParameter() const override { return apvts.getParameter ("bypass"); }
+
+    // Latency mode (not automatable; changes the reported latency)
+    void setLowLatency (bool shouldBeLow);
+    bool isLowLatency() const { return lowLatency.load(); }
+
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
@@ -136,6 +142,7 @@ private:
     void parameterChanged (const juce::String&, float) override;
     void requestDesign();
     std::unique_ptr<Engine> buildEngine (double fs);
+    void allocateBuffers (int latency, int maxBlock);
     void runFilter (Engine& e, float* a, float* b, int n);
 
     std::shared_ptr<const DesignSnapshot> snapshot;
@@ -150,6 +157,8 @@ private:
     std::atomic<bool> dirty { false };
     std::atomic<double> currentRate { 48000.0 };
     std::atomic<int> currentBlock { 512 };
+    std::atomic<bool> lowLatency { false };
+    bool prepared = false;
 
     // processing state
     int warmCount = 0, fadePos = 0;
@@ -157,6 +166,7 @@ private:
     juce::AudioBuffer<float> work, workNew, delayBuf;
     int delayPos = 0, bypassPos = 0;
     juce::SmoothedValue<float> outGain;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> bypassMix;
     std::vector<float> monoTmp;
 
     std::atomic<float>* pApplied = nullptr;
@@ -164,6 +174,7 @@ private:
     std::atomic<float>* pInfra = nullptr;
     std::atomic<float>* pGain = nullptr;
     std::atomic<float>* pMode = nullptr;
+    std::atomic<float>* pBypass = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (QualiaEQProcessor)
 };

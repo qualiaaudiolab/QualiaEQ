@@ -2432,8 +2432,10 @@ template<typename T> void radbg(size_t ido, size_t ip, size_t l1,
       {
       if (length==1) { c[0]*=fct; return; }
       size_t nf=fact.size();
-      arr<T> ch(length);
-      T *p1=c, *p2=ch.data();
+      // QualiaEQ patch: reuse a per-thread scratch buffer instead of allocating on every call
+      static thread_local std::vector<T> chScratch;
+      if (chScratch.size() < length) chScratch.resize(length);
+      T *p1=c, *p2=chScratch.data();
 
       if (r2hc)
         for(size_t k1=0, l1=length; k1<nf;++k1)

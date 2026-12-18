@@ -122,6 +122,39 @@ static int selfTest()
         d = std::max (d, (double) std::abs (L[i] - want));
     }
     check ("live switch CD -> RIAA: new IR active", d);
+    // bypass: output must be the input delayed by the latency (after the 30 ms ramp)
+    setChoice ("bypass", 1);
+    {
+        juce::AudioBuffer<float> b (2, 256);
+        for (int i = 0; i < 20; ++i) { b.clear(); p->processBlock (b, midi); }
+    }
+    run (0.7f, -0.3f, 4 * B, L, R);
+    check ("bypass: L = input delayed by latency", maxDiff (L, 0.7f, false));
+    check ("bypass: R = input delayed by latency", maxDiff (R, -0.3f, false));
+    setChoice ("bypass", 0);
+    {
+        juce::AudioBuffer<float> b (2, 256);
+        for (int i = 0; i < 20; ++i) { b.clear(); p->processBlock (b, midi); }
+    }
+
+    // low latency mode
+    p->setLowLatency (true);
+    const int B2 = p->getLatencySamples();
+    std::printf ("low latency: %d samples (%.2f ms)\n", B2, 1000.0 * B2 / fs);
+    {
+        const auto irL = designMinimumPhase (p->getSnapshot()->net, fs, p->getSnapshot()->infrasonicHz).ir;
+        run (1, 0, (int) irL.size() + 4 * B2, L, R);
+        double dd = 0;
+        for (size_t i = 0; i < L.size(); ++i)
+        {
+            const double want = i >= (size_t) B2 && i - (size_t) B2 < irL.size() ? irL[i - (size_t) B2] : 0.0;
+            dd = std::max (dd, (double) std::abs (L[i] - want));
+        }
+        check ("low latency: same filter, shorter latency", B2 * 4 == B ? dd : 1.0);
+    }
+    p->setLowLatency (false);
+    check ("back to normal latency", p->getLatencySamples() == B ? 0.0 : 1.0);
+
     std::printf (failures == 0 ? "ALL TESTS PASSED\n" : "%d FAILURES\n", failures);
     return failures;
 }

@@ -15,8 +15,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Fetch ASIO SDK
+        id: asio
+        shell: pwsh
+        run: |
+          $urls = @(
+            "https://www.steinberg.net/asiosdk",
+            "https://download.steinberg.net/sdk_downloads/asiosdk_2.3.3_2019-06-14.zip"
+          )
+          $root = ""
+          foreach ($u in $urls) {
+            try {
+              Invoke-WebRequest -Uri $u -OutFile asiosdk.zip -MaximumRedirection 10 -ErrorAction Stop
+              Expand-Archive asiosdk.zip -DestinationPath asiosdk -Force -ErrorAction Stop
+              $h = Get-ChildItem -Recurse -Path asiosdk -Filter iasiodrv.h | Select-Object -First 1
+              if ($h) { $root = Split-Path (Split-Path $h.FullName -Parent) -Parent; Write-Host "ASIO SDK from $u -> $root"; break }
+            } catch { Write-Host "ASIO SDK not available from $u : $_" }
+          }
+          if (-not $root) { Write-Host "::warning::ASIO SDK could not be downloaded - standalone built without ASIO" }
+          "dir=$root" >> $env:GITHUB_OUTPUT
+
       - name: Configure
-        run: cmake -B build -A x64
+        run: cmake -B build -A x64 "-DQEQ_ASIO_SDK_DIR=${{ steps.asio.outputs.dir }}"
 
       - name: Build
         run: cmake --build build --config Release --target QualiaEQ_VST3 QualiaEQ_Standalone qeq_verify --parallel
