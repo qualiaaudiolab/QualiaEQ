@@ -150,10 +150,10 @@ richardhess.com (NagraMaster).
 
 ## Building
 
-Requires CMake ≥ 3.22 and Visual Studio 2022 (JUCE 8 is fetched automatically).
+Requires CMake ≥ 3.22 and Visual Studio 2022 or newer (JUCE 8 is fetched automatically).
 
 ```
-cmake -B build -G "Visual Studio 17 2022" -A x64
+cmake -B build -A x64
 cmake --build build --config Release --target QualiaEQ_VST3 QualiaEQ_Standalone qeq_verify
 build\Release\qeq_verify.exe
 ```
