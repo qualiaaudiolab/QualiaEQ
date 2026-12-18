@@ -242,6 +242,27 @@ FilePanel::FilePanel (QualiaLookAndFeel& l, QualiaEQProcessor& p, juce::Properti
     liveButton.setConnectedEdges (juce::Button::ConnectedOnRight);
     fileButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
     liveButton.onClick = [this] { setSource (false); };
+
+    listenLabel.setText ("LISTEN", juce::dontSendNotification);
+    listenLabel.setFont (Fonts::get().semibold (10.5f));
+    listenLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (listenLabel);
+    listenSt.setConnectedEdges (juce::Button::ConnectedOnRight);
+    listenL.setConnectedEdges (juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
+    listenR.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    listenSt.setTooltip ("Listen in stereo");
+    listenSt.setTooltip ("Listen in stereo (press L or R again to return)");
+    listenL.setTooltip ("[L] Listen to the LEFT channel only, on both speakers (e.g. track 1 of a 4-track consumer tape).\n"
+                        "Monitoring only: processing, meters, analyser and processed files stay stereo.");
+    listenR.setTooltip ("[R] Listen to the RIGHT channel only, on both speakers (e.g. track 3 of a 4-track consumer tape).\n"
+                        "Monitoring only: processing, meters, analyser and processed files stay stereo.");
+    for (int i = 0; i < 3; ++i)
+    {
+        auto* b = i == 0 ? &listenSt : (i == 1 ? &listenL : &listenR);
+        b->onClick = [this, i] { setListen (i); };
+        addAndMakeVisible (*b);
+    }
+    setListen (proc.listenMode.load());
     fileButton.onClick = [this] { setSource (true); };
 
     fileName.setFont (Fonts::get().semibold (13.5f));
@@ -351,6 +372,7 @@ void FilePanel::applyPalette()
     const auto& P = laf.pal();
     fileInfo.setColour (juce::Label::textColourId, P.textDim);
     nameLabel.setColour (juce::Label::textColourId, P.textDim);
+    listenLabel.setColour (juce::Label::textColourId, P.textDim);
     preview.setColour (juce::Label::textColourId, P.accentText);
     clock.setColour (juce::Label::textColourId, P.text);
     fileName.setColour (juce::Label::textColourId, P.text);
@@ -451,6 +473,19 @@ void FilePanel::setSource (bool file)
         b->setEnabled (file);
 }
 
+void FilePanel::setListen (int mode)
+{
+    proc.listenMode = mode;
+    listenSt.setToggleState (mode == 0, juce::dontSendNotification);
+    listenL.setToggleState (mode == 1, juce::dontSendNotification);
+    listenR.setToggleState (mode == 2, juce::dontSendNotification);
+    // single-channel listening is shown in the warning colour so it is not forgotten
+    listenL.getProperties().set ("warn", mode == 1);
+    listenR.getProperties().set ("warn", mode == 2);
+    listenL.repaint();
+    listenR.repaint();
+}
+
 void FilePanel::togglePlay()
 {
     if (! proc.loadedFile.existsAsFile()) { openDialog(); return; }
@@ -476,6 +511,8 @@ bool FilePanel::keyPressed (const juce::KeyPress& k)
 {
     if (k == juce::KeyPress::spaceKey) { togglePlay(); return true; }
     if (k == juce::KeyPress::homeKey) { rewind(); return true; }
+    if (k.getTextCharacter() == 'l' || k.getTextCharacter() == 'L') { setListen (proc.listenMode.load() == 1 ? 0 : 1); return true; }
+    if (k.getTextCharacter() == 'r' || k.getTextCharacter() == 'R') { setListen (proc.listenMode.load() == 2 ? 0 : 2); return true; }
     if (k == juce::KeyPress ('o', juce::ModifierKeys::commandModifier, 0)) { openDialog(); return true; }
     if (k == juce::KeyPress (juce::KeyPress::returnKey, juce::ModifierKeys::commandModifier, 0)) { if (! renderer) startRender(); return true; }
     return false;
@@ -591,17 +628,22 @@ void FilePanel::resized()
     auto row = r.removeFromTop (30).withTrimmedLeft (50);
     openButton.setBounds (row.removeFromLeft (86));
     row.removeFromLeft (10);
-    auto right = row.removeFromRight (690);
+    auto right = row.removeFromRight (826);
     {
         auto rr = right;
         fileButton.setBounds (rr.removeFromRight (56));
         liveButton.setBounds (rr.removeFromRight (70));
         rr.removeFromRight (14);
+        listenR.setBounds (rr.removeFromRight (30));
+        listenL.setBounds (rr.removeFromRight (30));
+        listenSt.setBounds (rr.removeFromRight (34));
+        listenLabel.setBounds (rr.removeFromRight (50));
+        rr.removeFromRight (10);
         followButton.setBounds (rr.removeFromRight (72));
         rr.removeFromRight (4);
         fitButton.setBounds (rr.removeFromRight (44));
         rr.removeFromRight (10);
-        clock.setBounds (rr.removeFromRight (150));
+        clock.setBounds (rr.removeFromRight (140));
         rr.removeFromRight (6);
         loopButton.setBounds (rr.removeFromRight (70));
         rr.removeFromRight (4);

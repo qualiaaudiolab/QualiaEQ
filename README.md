@@ -87,6 +87,8 @@ The standalone `QualiaEQ.exe` does real-time processing like the plugin (live in
 - **Transport**: back to start (Home), play / pause (Space), stop, loop, and a clock to the millisecond.
   The waveform takes a click or drag to locate. The mouse wheel zooms, Shift+wheel scrolls, **FIT** shows the
   whole file and **FOLLOW** keeps the playhead in view. **LIVE IN / FILE** chooses what is played through the filter.
+- **LISTEN ST / L / R** (keys L and R): monitor one channel on both speakers, e.g. track 1 or track 3 of a
+  4-track consumer tape. This is for monitoring only: processing, meters, analyser and processed files stay stereo.
 - **Process file** (Ctrl+Enter) renders the whole file offline with the current settings: curves, custom
   curve, infrasonic limit, channel mode and gain. It runs at the file's **own** sample rate, the output keeps
   the source length exactly (latency removed) and the original is never modified.

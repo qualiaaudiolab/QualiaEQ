@@ -466,6 +466,14 @@ void QualiaEQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
     for (int ch = 0; ch < std::min (nCh, 2); ++ch)
         peakOut[(size_t) ch] = std::max (peakOut[(size_t) ch].load(), buffer.getMagnitude (ch, 0, n));
+
+    // monitoring: listen to one channel on both outputs (after metering)
+    if (nCh >= 2)
+    {
+        const int lm = listenMode.load();
+        if (lm == 1) buffer.copyFrom (1, 0, buffer, 0, 0, n);
+        else if (lm == 2) buffer.copyFrom (0, 0, buffer, 1, 0, n);
+    }
     for (int ch = nCh; ch < buffer.getNumChannels(); ++ch) buffer.clear (ch, 0, n);
 }
 

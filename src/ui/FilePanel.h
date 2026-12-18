@@ -78,6 +78,9 @@ private:
                stopButton { "", IconButton::Icon::Stop },
                loopButton { "LOOP", IconButton::Icon::Loop };
     juce::TextButton fitButton { "FIT" }, followButton { "FOLLOW" }, liveButton { "LIVE IN" }, fileButton { "FILE" };
+    juce::TextButton listenSt { "ST" }, listenL { "L" }, listenR { "R" };
+    juce::Label listenLabel;
+    void setListen (int mode);
     juce::Label fileName, fileInfo, clock;
     WaveformView wave;
 

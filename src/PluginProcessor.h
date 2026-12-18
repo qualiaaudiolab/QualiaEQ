@@ -127,6 +127,9 @@ public:
     juce::AudioThumbnailCache thumbCache { 4 };
     juce::AudioThumbnail thumbnail { 256, formatManager, thumbCache };
     std::atomic<bool> useFileSource { false };
+    // Standalone monitoring only: 0 = stereo, 1 = left on both outputs, 2 = right on both outputs.
+    // Applied after meters/analyser; never affects offline rendering.
+    std::atomic<int> listenMode { 0 };
     juce::File loadedFile;
     double loadedFileRate = 0.0;
     bool loadFile (const juce::File&, juce::String& error); // message thread

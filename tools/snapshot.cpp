@@ -156,6 +156,33 @@ static int selfTest()
     p->setLowLatency (false);
     check ("back to normal latency", p->getLatencySamples() == B ? 0.0 : 1.0);
 
+    // listen L / R (monitoring only) - compare against the currently active filter
+    setChoice ("mode", 0);
+    {
+        const auto irNow = designMinimumPhase (p->getSnapshot()->net, fs, p->getSnapshot()->infrasonicHz).ir;
+        const int Bn = p->getLatencySamples();
+        auto expect = [&] (const std::vector<float>& out, float scale)
+        {
+            double m = 0;
+            for (size_t i = 0; i < out.size(); ++i)
+            {
+                const double want = i >= (size_t) Bn && i - (size_t) Bn < irNow.size() ? scale * irNow[i - (size_t) Bn] : 0.0;
+                m = std::max (m, (double) std::abs (out[i] - want));
+            }
+            return m;
+        };
+        const int tot = (int) irNow.size() + 4 * Bn;
+        p->listenMode = 1;
+        run (1, 0.25f, tot, L, R);
+        check ("listen L: both outputs = processed L", std::max (expect (L, 1), expect (R, 1)));
+        p->listenMode = 2;
+        run (1, 0.25f, tot, L, R);
+        check ("listen R: both outputs = processed R", std::max (expect (L, 0.25f), expect (R, 0.25f)));
+        p->listenMode = 0;
+        run (1, 0.25f, tot, L, R);
+        check ("listen ST: stereo restored", std::max (expect (L, 1), expect (R, 0.25f)));
+    }
+
     // ---- offline render ----
     {
         const double frs = 96000.0;
