@@ -11,8 +11,10 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 
 static void render (juce::Component& c, const juce::File& f)
 {
-    juce::Image img (juce::Image::ARGB, c.getWidth(), c.getHeight(), true);
+    const float sc = std::getenv ("QEQ_SCALE") ? juce::String (std::getenv ("QEQ_SCALE")).getFloatValue() : 1.0f;
+    juce::Image img (juce::Image::ARGB, juce::roundToInt (c.getWidth() * sc), juce::roundToInt (c.getHeight() * sc), true);
     juce::Graphics g (img);
+    g.addTransform (juce::AffineTransform::scale (sc));
     c.paintEntireComponent (g, true);
     f.deleteFile();
     juce::FileOutputStream os (f);
@@ -365,7 +367,7 @@ int main (int argc, char** argv)
             b0 = 0.99765f * b0 + w * 0.0990460f;
             b1 = 0.96300f * b1 + w * 0.2965164f;
             b2 = 0.57000f * b2 + w * 1.0526913f;
-            const float v = 0.12f * (b0 + b1 + b2 + w * 0.1848f);
+            const float v = (std::getenv ("QEQ_LEVEL") ? juce::String (std::getenv ("QEQ_LEVEL")).getFloatValue() : 0.12f) * (b0 + b1 + b2 + w * 0.1848f);
             buf.setSample (0, i, v);
             buf.setSample (1, i, v * 0.9f);
         }
