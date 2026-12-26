@@ -701,28 +701,6 @@ std::vector<std::string> eventWarnings (const std::vector<ToneEvent>& ev, int re
     if (std::abs (worstPhase) > 30.0)
         w.push_back ("L/R phase is " + fmt (worstPhase, 0) + " deg at " + fmt (worstF / 1000.0, 1)
                      + " kHz: check replay azimuth before judging the HF tones.");
-    // speed: independent oscillators agreeing on the same offset point to the tape, not the oscillators
-    {
-        std::vector<double> off;
-        for (const auto& e : ev)
-        {
-            if (! isToneLike (e.kind)) continue;
-            double nom = e.kind == SegmentKind::DolbyA ? 850.0 : e.kind == SegmentKind::Tone ? nominalFrequency (e.frequency) : 400.0;
-            if (nom > 0 && std::abs (e.frequency / nom - 1.0) < 0.05) off.push_back (e.frequency / nom - 1.0);
-        }
-        size_t bestN = 0;
-        double bestC = 0;
-        for (double c : off)
-        {
-            std::vector<double> in;
-            for (double o : off) if (std::abs (o - c) < 0.004) in.push_back (o);
-            if (in.size() > bestN) { bestN = in.size(); bestC = median (in); }
-        }
-        if (bestN >= 3 && bestN * 2 > off.size() && std::abs (bestC) > 0.003)
-            w.push_back (std::to_string (bestN) + " of " + std::to_string (off.size()) + " tones read " + (bestC > 0 ? "+" : "-")
-                         + fmt (std::abs (bestC) * 100.0, 1) + "% from nominal. Line-up oscillators were often this far out; "
-                         + "only if these tones came from separate oscillators does it point to a speed error.");
-    }
     if (ref >= 0 && ref < (int) ev.size() && ev[(size_t) ref].has[0] && ev[(size_t) ref].has[1])
     {
         double d = ev[(size_t) ref].levelDb[0] - ev[(size_t) ref].levelDb[1];

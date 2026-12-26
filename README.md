@@ -129,9 +129,9 @@ The suggestions are ranked by the remaining rms error:
 - a custom fit with time constants (an HF shelf and/or an LF shelf), when there are at least two tones in that band.
 
 **APPLY** (or a double-click) sets the curves. Notes warn about HF losses steeper than any first-order EQ (usually
-azimuth, head wear or contact), large L-R phase at HF, an L/R level difference on the reference tone, and when
-several tones are off nominal by the same amount. Line-up oscillators on recorders and desks were rarely precise,
-so a few % off nominal is normal; the frequency offset is shown for information and never changes the fit.
+azimuth, head wear or contact), large L-R phase at HF, and an L/R level difference on the reference tone.
+Line-up oscillators on recorders and desks were rarely precise, so a few % off nominal is normal: the offset is
+shown for information and does not change the fit. Tape speed is measured in the wow & flutter meter, not here.
 
 ## Accuracy and latency
 
