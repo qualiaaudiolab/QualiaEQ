@@ -96,7 +96,7 @@ The standalone `QualiaEQ.exe` does real-time processing like the plugin (live in
     The status line reports the peak level and any clipped samples.
   - BWF metadata of the source is always kept. With **BWF history** ticked (default), the processing is appended
     as a new BWF coding-history line, e.g.
-    `A=PCM,F=96000,W=24,M=stereo,T=QualiaEQ 1.0.0-rc.2; decode CD / DAT emphasis 50/15 us; tau R15.00us F50.00us`
+    `A=PCM,F=96000,W=24,M=stereo,T=QualiaEQ 1.0.0-rc.3; decode CD / DAT emphasis 50/15 us; tau R15.00us F50.00us`
   - Naming: **prefix** or **suffix**, an optional free text (default `QEQ`), the operation and curves
     (`dec-CDemph5015`, `enc-RIAA`, `RIAA-to-Columbia78`, custom curves as `Custom-R15-F50`), and optionally the channel
     mode and gain. Example: `Track 01_QEQ_dec-CDemph5015.wav`. Existing files are never overwritten (`_2`, `_3`, ...
@@ -233,6 +233,12 @@ build\Release\qeq_verify.exe
 ```
 
 Pushing a tag `v*` builds the Windows release zip with GitHub Actions and attaches it to a GitHub Release.
+
+## Support
+
+QualiaEQ is free. If it is useful in your work, please consider a donation:
+[Donate with PayPal](https://www.paypal.com/donate/?hosted_button_id=DZY384RV497CC) (PayPal account or card).
+The same link is in the app's About screen (click the logo).
 
 ## Licence, attribution and citation
 

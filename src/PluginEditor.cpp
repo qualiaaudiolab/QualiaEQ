@@ -301,6 +301,10 @@ AboutOverlay::AboutOverlay (QualiaLookAndFeel& l) : laf (l)
     repoLink.setURL (juce::URL ("https://github.com/qualiaaudiolab/QualiaEQ"));
     repoLink.setFont (Fonts::get().semibold (13.0f), false, juce::Justification::centredLeft);
     addAndMakeVisible (repoLink);
+    donateButton.getProperties().set ("accentFill", true);
+    donateButton.setTooltip ("Opens the Qualia Audio Lab donation page (PayPal or card) in your browser");
+    donateButton.onClick = [] { juce::URL ("https://www.paypal.com/donate/?hosted_button_id=DZY384RV497CC").launchInDefaultBrowser(); };
+    addAndMakeVisible (donateButton);
     closeButton.onClick = [this] { setVisible (false); };
     addAndMakeVisible (closeButton);
     setWantsKeyboardFocus (true);
@@ -308,7 +312,7 @@ AboutOverlay::AboutOverlay (QualiaLookAndFeel& l) : laf (l)
 
 juce::Rectangle<float> AboutOverlay::card() const
 {
-    return getLocalBounds().toFloat().withSizeKeepingCentre (620.0f, 430.0f);
+    return getLocalBounds().toFloat().withSizeKeepingCentre (620.0f, 464.0f);
 }
 
 void AboutOverlay::resized()
@@ -316,6 +320,7 @@ void AboutOverlay::resized()
     auto c = card().toNearestInt().reduced (28, 24);
     repoLink.setBounds (c.getX(), c.getY() + 104, 320, 20);
     closeButton.setBounds (c.getRight() - 90, c.getBottom() - 28, 90, 28);
+    donateButton.setBounds (c.getX(), c.getBottom() - 28, 170, 28);
     repoLink.setColour (juce::HyperlinkButton::textColourId, laf.pal().accentText);
 }
 
@@ -368,7 +373,12 @@ void AboutOverlay::paint (juce::Graphics& g)
          "Steinberg ASIO SDK (GPLv3, standalone app). VST is a registered trademark of Steinberg Media Technologies GmbH.\n\n"), false);
     add ("Curve data\n", true);
     add ("IASA TC-04, Audacity 78/LP equalisation tables, microgroove.jp, richardhess.com.", false);
-    t.draw (g, juce::Rectangle<float> (c.getX(), c.getY() + 136, c.getWidth(), c.getHeight() - 176));
+    t.draw (g, juce::Rectangle<float> (c.getX(), c.getY() + 136, c.getWidth(), c.getHeight() - 210));
+
+    g.setColour (P.text);
+    g.setFont (F.regular (12.5f));
+    g.drawText ("QualiaEQ is free. If it is useful in your work, please consider a donation.",
+                juce::Rectangle<float> (c.getX(), c.getBottom() - 54, c.getWidth(), 18), juce::Justification::centredLeft);
 }
 }
 

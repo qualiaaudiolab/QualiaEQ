@@ -98,6 +98,7 @@ namespace ui
         juce::Rectangle<float> card() const;
         QualiaLookAndFeel& laf;
         juce::HyperlinkButton repoLink;
+        juce::TextButton donateButton { "DONATE WITH PAYPAL" };
         juce::TextButton closeButton { "CLOSE" };
     };
 }
