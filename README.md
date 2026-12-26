@@ -131,7 +131,7 @@ The suggestions are ranked by the remaining rms error:
 **APPLY** (or a double-click) sets the curves. Notes warn about HF losses steeper than any first-order EQ (usually
 azimuth, head wear or contact), large L-R phase at HF, and an L/R level difference on the reference tone.
 Line-up oscillators on recorders and desks were rarely precise, so a few % off nominal is normal: the offset is
-shown for information and does not change the fit. Tape speed is measured in the wow & flutter meter, not here.
+shown for information and does not change the fit. Tape speed is not measured here.
 
 ## Accuracy and latency
 
