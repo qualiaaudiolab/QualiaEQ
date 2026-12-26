@@ -31,9 +31,21 @@ private:
     juce::String text;
 };
 
+struct WaveMarker
+{
+    double start = 0, duration = 0;
+    juce::String label;
+    bool dolby = false;
+    bool dim = false; // not used for the EQ fit
+};
+
 class WaveformView : public juce::Component, private juce::ChangeListener
 {
 public:
+    void setMarkers (std::vector<WaveMarker> m, int selected) { markers = std::move (m); selectedMarker = selected; repaint(); }
+    void setSelectedMarker (int i) { selectedMarker = i; repaint(); }
+    void showRange (double t0, double t1); // zoom so [t0, t1] fills most of the view
+    std::function<void (int)> onMarkerClicked;
     WaveformView (QualiaLookAndFeel&, QualiaEQProcessor&);
     ~WaveformView() override;
     void paint (juce::Graphics&) override;
@@ -52,6 +64,9 @@ private:
     QualiaEQProcessor& proc;
     double viewStart = 0.0, viewLen = 1.0;
     double lastPlayhead = -1.0;
+    std::vector<WaveMarker> markers;
+    int selectedMarker = -1;
+    int markerAt (juce::Point<float>) const;
 };
 
 class FilePanel : public juce::Component, public juce::FileDragAndDropTarget
@@ -68,6 +83,11 @@ public:
 
     bool isInterestedInFileDrag (const juce::StringArray&) override { return true; }
     void filesDropped (const juce::StringArray& files, int, int) override;
+
+    WaveformView& waveform() { return wave; }
+    std::function<void()> onTonesClicked;
+    std::function<void()> onFileLoaded;
+    void setTonesOpen (bool open) { tonesButton.setToggleState (open, juce::dontSendNotification); }
 
 private:
     void openDialog();
@@ -86,6 +106,7 @@ private:
     QualiaEQProcessor& proc;
     juce::PropertiesFile* props;
 
+    juce::TextButton tonesButton { "TONES" };
     IconButton openButton { "OPEN", IconButton::Icon::Open },
                startButton { "", IconButton::Icon::Start },
                playButton { "PLAY", IconButton::Icon::Play },

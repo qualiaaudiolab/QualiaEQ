@@ -96,12 +96,42 @@ The standalone `QualiaEQ.exe` does real-time processing like the plugin (live in
     The status line reports the peak level and any clipped samples.
   - BWF metadata of the source is always kept. With **BWF history** ticked (default), the processing is appended
     as a new BWF coding-history line, e.g.
-    `A=PCM,F=96000,W=24,M=stereo,T=QualiaEQ 1.0.0-rc.1; decode CD / DAT emphasis 50/15 us; tau R15.00us F50.00us`
+    `A=PCM,F=96000,W=24,M=stereo,T=QualiaEQ 1.0.0-rc.2; decode CD / DAT emphasis 50/15 us; tau R15.00us F50.00us`
   - Naming: **prefix** or **suffix**, an optional free text (default `QEQ`), the operation and curves
     (`dec-CDemph5015`, `enc-RIAA`, `RIAA-to-Columbia78`, custom curves as `Custom-R15-F50`), and optionally the channel
     mode and gain. Example: `Track 01_QEQ_dec-CDemph5015.wav`. Existing files are never overwritten (`_2`, `_3`, ...
     are added).
   - The output goes to the source folder or a chosen folder (right-click the folder button to reset).
+
+### Line-up tones (TONES)
+
+**TONES** scans the head of the loaded file (first 2, 5 or 10 minutes, or all of it) and lists what it finds,
+with markers on the waveform. Click a row or a marker to locate there.
+
+- Steady tones: frequency, nearest nominal frequency with the offset in %, sine level in dBFS per channel
+  (a full-scale sine reads 0 dBFS), L-R phase and a confidence figure (signal-to-noise, duration and stability).
+- Dolby tones, identified by their frequency-modulation pulses: A (850 Hz, a pulse every 750 ms),
+  B (400 Hz, 500 ms), C (400 Hz, 1.1 s, and the double-pulse version used before 1982) and S (400 Hz, pulse pairs).
+  Dolby SR noise is recognised by its 20 ms gaps every 2 s. Real Dolby modules drift, so the pulse period is
+  matched within +-15 %; each channel can carry the tone of its own module.
+- Sweeps and other broadband noise are marked but not used for the EQ fit.
+
+The reference is the plain line-up tone nearest 1 kHz (then 400, 700 or 315 Hz); click **Ref** to choose another.
+Dolby tones are shown for level only (they sit at Dolby level, not at reference level). Enter in **Should be** the
+level each tone should have relative to the reference, as written on the box or on the test-tape sheet, or use
+the 0 / -10 / -20 dB buttons. **Deviation** is measured minus expected.
+
+The suggestions are ranked by the remaining rms error:
+
+- every pair of library curves (replay EQ used, correct EQ), limited by curve family and tape speed. Pairs
+  with the same response are listed once. With **Keep replay EQ** on, the replay EQ is taken from
+  "Already decoded with" and only the correct curve is searched;
+- a custom fit with time constants (an HF shelf and/or an LF shelf), when there are at least two tones in that band.
+
+**APPLY** (or a double-click) sets the curves. Notes warn about HF losses steeper than any first-order EQ (usually
+azimuth, head wear or contact), large L-R phase at HF, an L/R level difference on the reference tone, and when
+several tones are off nominal by the same amount. Line-up oscillators on recorders and desks were rarely precise,
+so a few % off nominal is normal; the frequency offset is shown for information and never changes the fit.
 
 ## Accuracy and latency
 
@@ -115,6 +145,7 @@ The standalone `QualiaEQ.exe` does real-time processing like the plugin (live in
 - Changing the curve while audio is running crossfades to the new filter without clicks.
 
 `qeq_verify` (built and run by CI) checks every curve, both directions, at 44.1/48/96/192 kHz.
+`qeq_tonetest` (also run by CI) checks the tone detection and EQ suggestions on synthetic tape headers.
 Worst case at release: 0.00046 dB (20 Hz – 20 kHz), which is the infrasonic limit acting at 20 Hz.
 
 ## Install (Windows)

@@ -48,10 +48,13 @@ jobs:
         run: cmake -B build -A x64 -DQEQ_BUILD_SNAPSHOT=ON "-DQEQ_ASIO_SDK_DIR=${{ steps.asio.outputs.dir }}"
 
       - name: Build
-        run: cmake --build build --config Release --target QualiaEQ_VST3 QualiaEQ_Standalone qeq_verify qeq_snapshot --parallel
+        run: cmake --build build --config Release --target QualiaEQ_VST3 QualiaEQ_Standalone qeq_verify qeq_tonetest qeq_snapshot --parallel
 
       - name: Verify filter accuracy
         run: build\Release\qeq_verify.exe
+
+      - name: Line-up tone detection test
+        run: build\Release\qeq_tonetest.exe
 
       - name: Processor and offline-render self-test
         run: build\qeq_snapshot_artefacts\Release\qeq_snapshot.exe --selftest

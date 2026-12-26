@@ -523,6 +523,12 @@ QualiaEQEditor::QualiaEQEditor (QualiaEQProcessor& p) : AudioProcessorEditor (p)
     {
         filePanel = std::make_unique<ui::FilePanel> (laf, proc, appProps.getUserSettings());
         addAndMakeVisible (*filePanel);
+        tonePanel = std::make_unique<ui::TonePanel> (laf, proc, *filePanel, appProps.getUserSettings());
+        addChildComponent (*tonePanel);
+        filePanel->onTonesClicked = [this] { if (tonePanel->isVisible()) tonePanel->close(); else tonePanel->open(); };
+        filePanel->onFileLoaded = [this] { tonePanel->fileChanged(); };
+        tonePanel->onClose = [this] { grabKeyboardFocus(); };
+        tonePanel->onCustomApplied = [this] { customEditor.refreshFromProcessor(); showTab (1); };
     }
 
     loadAnalyserSettings();
@@ -586,6 +592,7 @@ void QualiaEQEditor::applyTheme (bool d)
     infoLine.setColour (juce::Label::textColourId, P.textDim);
     infraNote.setColour (juce::Label::textColourId, P.textDim);
     if (filePanel) filePanel->applyPalette();
+    if (tonePanel) tonePanel->applyPalette();
     customEditor.applyPalette();
     sendLookAndFeelChange();
     for (auto* c : getChildren()) c->sendLookAndFeelChange();
@@ -775,6 +782,7 @@ void QualiaEQEditor::resized()
     {
         filePanel->setBounds (r.removeFromTop (252));
         r.removeFromTop (10);
+        tonePanel->setBounds (r);
     }
     meters.setBounds (r.removeFromRight (76));
     r.removeFromRight (10);

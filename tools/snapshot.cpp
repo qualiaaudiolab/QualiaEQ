@@ -6,6 +6,7 @@
 #include "../src/PluginProcessor.h"
 #include "../src/PluginEditor.h"
 #include "../src/OfflineRender.h"
+#include "../src/ui/TonePanel.h"
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 
@@ -402,6 +403,15 @@ int main (int argc, char** argv)
     if (std::getenv ("QEQ_ABOUT"))
         for (auto* c : ed->getChildren())
             if (auto* hl = dynamic_cast<qeq::ui::HeaderLink*> (c)) hl->onClick();
+    if (std::getenv ("QEQ_TONES") && p->loadedFile.existsAsFile())
+        for (auto* c : ed->getChildren())
+            if (auto* tp = dynamic_cast<qeq::ui::TonePanel*> (c))
+            {
+                tp->setVisible (true);
+                tp->setResult (qeq::ui::analyseFileNow (p->formatManager, p->loadedFile, 300.0));
+                tp->open();
+                if (auto* sel = std::getenv ("QEQ_TONES_SPEED")) juce::ignoreUnused (sel);
+            }
     // let timers run so the snapshot and analyser are picked up
     for (int i = 0; i < 40; ++i)
     {

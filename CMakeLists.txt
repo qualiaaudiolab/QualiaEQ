@@ -51,6 +51,8 @@ set(QEQ_PLUGIN_SOURCES
     src/ui/Analyser.cpp
     src/ui/ResponseDisplay.cpp
     src/ui/FilePanel.cpp
+    src/ui/TonePanel.cpp
+    src/analysis/ToneAnalysis.cpp
     src/OfflineRender.cpp
     ${QEQ_DSP_SOURCES})
 
@@ -92,6 +94,10 @@ endif()
 # ---- offline accuracy verification (no JUCE) ----
 add_executable(qeq_verify tools/verify.cpp ${QEQ_DSP_SOURCES})
 target_compile_definitions(qeq_verify PRIVATE POCKETFFT_NO_MULTITHREADING=1)
+
+# ---- line-up tone detection test on synthetic tape headers (no JUCE) ----
+add_executable(qeq_tonetest tools/tonetest.cpp src/analysis/ToneAnalysis.cpp ${QEQ_DSP_SOURCES})
+target_compile_definitions(qeq_tonetest PRIVATE POCKETFFT_NO_MULTITHREADING=1)
 
 # ---- optional headless UI snapshot tool (development only) ----
 option(QEQ_BUILD_SNAPSHOT "Build the UI snapshot tool" OFF)

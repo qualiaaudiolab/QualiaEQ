@@ -192,6 +192,29 @@ void WaveformView::paint (juce::Graphics& g)
         proc.thumbnail.drawChannel (g, lane.reduced (0, 2).toNearestInt(), viewStart, viewStart + viewLen, c, 1.0f);
     }
 
+    // line-up tone markers
+    for (int i = 0; i < (int) markers.size(); ++i)
+    {
+        const auto& m = markers[(size_t) i];
+        if (m.start + m.duration < viewStart || m.start > viewStart + viewLen) continue;
+        const float x0 = juce::jmax (a.getX(), xForTime (m.start)), x1 = juce::jmin (a.getRight(), xForTime (m.start + m.duration));
+        const bool sel = i == selectedMarker;
+        const auto col = m.dolby ? P.error : P.accent;
+        g.setColour (col.withAlpha (sel ? 0.20f : (m.dim ? 0.05f : 0.10f)));
+        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (x0, a.getY(), x1, a.getBottom()));
+        g.setColour (col.withAlpha (sel ? 1.0f : 0.7f));
+        g.fillRect (x0, a.getY(), 1.5f, a.getHeight());
+        auto tag = juce::Rectangle<float>::leftTopRightBottom (x0, a.getY() + 1.0f, juce::jmax (x0 + 4.0f, x1), a.getY() + 15.0f);
+        g.setColour (col.withAlpha (sel ? 0.95f : 0.55f));
+        g.fillRect (tag);
+        if (tag.getWidth() > 18.0f)
+        {
+            g.setColour (sel ? P.graphBg : P.text);
+            g.setFont (F.semibold (10.5f));
+            g.drawFittedText (m.label, tag.reduced (4.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+        }
+    }
+
     // playhead
     const double t = proc.transport.getCurrentPosition();
     if (t >= viewStart && t <= viewStart + viewLen)
@@ -204,7 +227,42 @@ void WaveformView::paint (juce::Graphics& g)
     }
 }
 
-void WaveformView::mouseDown (const juce::MouseEvent& e) { mouseDrag (e); }
+void WaveformView::showRange (double t0, double t1)
+{
+    const double len = proc.thumbnail.getTotalLength();
+    if (len <= 0.0) return;
+    const double span = juce::jmax (0.05, t1 - t0);
+    if (t0 < viewStart || t1 > viewStart + viewLen || viewLen > span * 6.0)
+    {
+        viewLen = juce::jlimit (0.05, len, span * 1.4);
+        viewStart = juce::jlimit (0.0, juce::jmax (0.0, len - viewLen), t0 - span * 0.2);
+    }
+    repaint();
+}
+
+int WaveformView::markerAt (juce::Point<float> p) const
+{
+    if (p.y > waveArea().getY() + 16.0f) return -1; // label strip only
+    for (int i = (int) markers.size() - 1; i >= 0; --i)
+    {
+        const auto& m = markers[(size_t) i];
+        if (p.x >= xForTime (m.start) - 2.0f && p.x <= xForTime (m.start + m.duration) + 2.0f) return i;
+    }
+    return -1;
+}
+
+void WaveformView::mouseDown (const juce::MouseEvent& e)
+{
+    const int m = markerAt (e.position);
+    if (m >= 0)
+    {
+        if (onMarkerClicked) onMarkerClicked (m);
+        proc.transport.setPosition (markers[(size_t) m].start);
+        repaint();
+        return;
+    }
+    mouseDrag (e);
+}
 
 void WaveformView::mouseDrag (const juce::MouseEvent& e)
 {
@@ -241,6 +299,11 @@ FilePanel::FilePanel (QualiaLookAndFeel& l, QualiaEQProcessor& p, juce::Properti
 
     for (auto* b : { &openButton, &startButton, &playButton, &stopButton, &loopButton })
         addAndMakeVisible (*b);
+    addAndMakeVisible (tonesButton);
+    tonesButton.setClickingTogglesState (false);
+    tonesButton.setTooltip ("Find the line-up tones at the head of the file (tones, sweeps, Dolby tones),\n"
+                            "measure them and suggest the replay EQ correction.");
+    tonesButton.onClick = [this] { if (onTonesClicked) onTonesClicked(); };
     for (auto* b : { &fitButton, &followButton, &liveButton, &fileButton, &prefixButton, &suffixButton, &folderButton,
                      &processButton, &revealButton })
         addAndMakeVisible (*b);
@@ -492,6 +555,8 @@ void FilePanel::load (const juce::File& f)
     status.setText ({}, juce::dontSendNotification);
     lastPreviewKey.clear();
     updatePreview();
+    wave.setMarkers ({}, -1);
+    if (onFileLoaded) onFileLoaded();
     repaint();
 }
 
@@ -666,6 +731,8 @@ void FilePanel::resized()
     // row 1: file + transport
     auto row = r.removeFromTop (30).withTrimmedLeft (50);
     openButton.setBounds (row.removeFromLeft (86));
+    row.removeFromLeft (6);
+    tonesButton.setBounds (row.removeFromLeft (70));
     row.removeFromLeft (10);
     auto right = row.removeFromRight (826);
     {

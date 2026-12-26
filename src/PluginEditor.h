@@ -7,6 +7,7 @@
 #include "ui/Theme.h"
 #include "ui/ResponseDisplay.h"
 #include "ui/FilePanel.h"
+#include "ui/TonePanel.h"
 
 namespace qeq
 {
@@ -109,7 +110,11 @@ public:
 
     bool isInterestedInFileDrag (const juce::StringArray&) override { return filePanel != nullptr; }
     void filesDropped (const juce::StringArray& f, int x, int y) override { if (filePanel) filePanel->filesDropped (f, x, y); }
-    bool keyPressed (const juce::KeyPress& k) override { return filePanel != nullptr && filePanel->keyPressed (k); }
+    bool keyPressed (const juce::KeyPress& k) override
+    {
+        if (tonePanel != nullptr && tonePanel->isVisible() && tonePanel->keyPressed (k)) return true;
+        return filePanel != nullptr && filePanel->keyPressed (k);
+    }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -154,6 +159,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> infraAtt, gainAtt;
 
     std::unique_ptr<ui::FilePanel> filePanel; // standalone only
+    std::unique_ptr<ui::TonePanel> tonePanel; // standalone only
     ui::HeaderLink aboutLink;
     ui::AboutOverlay about { laf };
     juce::TooltipWindow tooltips { this, 600 };
