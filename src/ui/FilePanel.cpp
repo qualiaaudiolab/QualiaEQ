@@ -78,7 +78,7 @@ void IconButton::paintButton (juce::Graphics& g, bool over, bool down)
     if (hasText)
     {
         g.setFont (Fonts::get().semibold (12.5f));
-        g.drawFittedText (getButtonText(), r.toNearestInt(), juce::Justification::centred, 1);
+        g.drawFittedText (getButtonText(), r.toNearestInt(), juce::Justification::centred, 1, 1.0f);
     }
 }
 
@@ -211,7 +211,7 @@ void WaveformView::paint (juce::Graphics& g)
         {
             g.setColour (sel ? P.graphBg : P.text);
             g.setFont (F.semibold (10.5f));
-            g.drawFittedText (m.label, tag.reduced (4.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+            g.drawFittedText (m.label, tag.reduced (4.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
         }
     }
 
@@ -356,8 +356,8 @@ FilePanel::FilePanel (QualiaLookAndFeel& l, QualiaEQProcessor& p, juce::Properti
 
     fileName.setFont (Fonts::get().semibold (13.5f));
     fileInfo.setFont (Fonts::get().regular (11.5f));
-    fileName.setMinimumHorizontalScale (0.6f);
-    fileInfo.setMinimumHorizontalScale (0.6f);
+    fileName.setMinimumHorizontalScale (1.0f);
+    fileInfo.setMinimumHorizontalScale (1.0f);
     clock.setText (clockText (0));
     addAndMakeVisible (clock);
     for (auto* lab : { &fileName, &fileInfo, &nameLabel, &preview, &status })
@@ -388,7 +388,7 @@ FilePanel::FilePanel (QualiaLookAndFeel& l, QualiaEQProcessor& p, juce::Properti
     addAndMakeVisible (addCurves);
     addAndMakeVisible (addExtras);
     preview.setFont (Fonts::get().semibold (12.0f));
-    preview.setMinimumHorizontalScale (0.5f);
+    preview.setMinimumHorizontalScale (1.0f);
     preview.setTooltip ("Resulting file name");
 
     formatBox.addItem ("Same as source", 1);
@@ -422,7 +422,7 @@ FilePanel::FilePanel (QualiaLookAndFeel& l, QualiaEQProcessor& p, juce::Properti
     addAndMakeVisible (progress);
     progress.setPercentageDisplay (true);
     status.setFont (Fonts::get().regular (11.5f));
-    status.setMinimumHorizontalScale (0.6f);
+    status.setMinimumHorizontalScale (1.0f);
 
     // restore options
     if (props != nullptr)
@@ -652,6 +652,7 @@ void FilePanel::tick()
     clock.setText (clockText (proc.transport.getCurrentPosition()));
     wave.tick (followButton.getToggleState());
 
+    const auto oldName = fileName.getText();
     if (info.ok)
     {
         fileName.setText (proc.loadedFile.getFileName(), juce::dontSendNotification);
@@ -670,6 +671,7 @@ void FilePanel::tick()
         fileName.setText ("No file loaded", juce::dontSendNotification);
         fileInfo.setText ("Live input is processed. Open a file to play and process it offline.", juce::dontSendNotification);
     }
+    if (fileName.getText() != oldName) resized();
 
     updatePreview();
 
@@ -759,11 +761,16 @@ void FilePanel::resized()
         rr.removeFromRight (4);
         startButton.setBounds (rr.removeFromRight (34));
     }
-    row.removeFromRight (10);
-    fileName.setBounds (row.removeFromTop (16));
-    fileInfo.setBounds (row);
+    // file name and details on their own line, full width, so they never have to shrink
+    r.removeFromTop (6);
+    {
+        auto line = r.removeFromTop (18).withTrimmedLeft (50);
+        const int nameW = juce::jmin (line.getWidth() / 2, juce::roundToInt (juce::GlyphArrangement::getStringWidth (fileName.getFont(), fileName.getText())) + 14);
+        fileName.setBounds (line.removeFromLeft (nameW));
+        fileInfo.setBounds (line);
+    }
 
-    r.removeFromTop (8);
+    r.removeFromTop (6);
     // bottom: output controls + result line
     auto resultRow = r.removeFromBottom (18);
     r.removeFromBottom (4);
@@ -790,10 +797,11 @@ void FilePanel::resized()
     bottom.removeFromRight (6);
     formatBox.setBounds (bottom.removeFromRight (160).reduced (0, 2));
 
+    // progress bar spans the format / folder / show / process boxes above it
+    progress.setBounds (resultRow.withLeft (formatBox.getX()).withRight (processButton.getRight()).reduced (0, 2));
+    resultRow.setRight (formatBox.getX() - 10);
     resultRow.removeFromLeft (82);
-    preview.setBounds (resultRow.removeFromLeft (resultRow.getWidth() / 2));
-    resultRow.removeFromLeft (10);
-    progress.setBounds (resultRow.removeFromLeft (150));
+    preview.setBounds (resultRow.removeFromLeft (juce::jmax (resultRow.getWidth() / 2, writeBwf.getRight() - resultRow.getX())));
     resultRow.removeFromLeft (10);
     status.setBounds (resultRow);
 }

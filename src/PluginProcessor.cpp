@@ -320,7 +320,12 @@ void QualiaEQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
     // input meters + analyser
     for (int ch = 0; ch < std::min (nCh, 2); ++ch)
+    {
         peakIn[(size_t) ch] = std::max (peakIn[(size_t) ch].load(), buffer.getMagnitude (ch, 0, n));
+        const float r = buffer.getRMSLevel (ch, 0, n);
+        sumSqIn[(size_t) ch] = sumSqIn[(size_t) ch].load() + r * r * (float) n;
+    }
+    sumSqCountIn = sumSqCountIn.load() + n;
 
     // Audio resumed after a pause (or host renders offline): a new filter must apply from the
     // first sample, without a warm-up/crossfade that would still carry the previous curve.
@@ -491,7 +496,12 @@ void QualiaEQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     }
 
     for (int ch = 0; ch < std::min (nCh, 2); ++ch)
+    {
         peakOut[(size_t) ch] = std::max (peakOut[(size_t) ch].load(), buffer.getMagnitude (ch, 0, n));
+        const float r = buffer.getRMSLevel (ch, 0, n);
+        sumSqOut[(size_t) ch] = sumSqOut[(size_t) ch].load() + r * r * (float) n;
+    }
+    sumSqCountOut = sumSqCountOut.load() + n;
 
     // monitoring: listen to one channel on both outputs (after metering)
     if (nCh >= 2)

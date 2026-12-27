@@ -23,19 +23,30 @@ namespace ui
         juce::String title;
     };
 
-    class MeterColumn : public juce::Component
+    // Peak (dBFS), RMS (AES17: a full-scale sine reads 0 dBFS, 300 ms integration) or VU
+    // (sine-calibrated, ~300 ms to 99 %, 0 VU at a chosen dBFS level).
+    class MeterColumn : public juce::Component, public juce::SettableTooltipClient
     {
     public:
+        enum Mode { Peak = 0, Rms, Vu };
         explicit MeterColumn (QualiaLookAndFeel& l) : laf (l) {}
         void update (QualiaEQProcessor& p);
         void paint (juce::Graphics&) override;
         void mouseDown (const juce::MouseEvent&) override { holdIn = holdOut = -120.0f; }
+        void setMode (int m, float vuRefDbfs);
+        int getMode() const { return mode; }
 
     private:
+        float scaleMin() const { return mode == Vu ? -20.0f : -60.0f; }
+        float scaleMax() const { return mode == Vu ? 3.0f : 0.0f; }
+        float reading (float dbfs) const { return mode == Vu ? dbfs - vuRef : dbfs; }
         QualiaLookAndFeel& laf;
         float lvIn[2] { -120, -120 }, lvOut[2] { -120, -120 };
+        double msIn[2] { 0, 0 }, msOut[2] { 0, 0 }; // integrated mean square (RMS) / amplitude (VU)
         float holdIn = -120.0f, holdOut = -120.0f;
-        int channels = 2;
+        int channels = 2, mode = Peak;
+        float vuRef = -18.0f;
+        double lastTime = 0;
     };
 
     class NetTable : public juce::Component
@@ -138,6 +149,11 @@ private:
 
     ui::ResponseDisplay display { laf };
     ui::MeterColumn meters { laf };
+    ui::Card meterCard { laf, "METER" };
+    juce::TextButton meterPeak { "PEAK" }, meterRms { "RMS" }, meterVu { "VU" };
+    juce::Label vuRefLabel;
+    juce::ComboBox vuRefBox;
+    void setMeterMode (int mode, bool save);
 
     std::array<juce::TextButton, 6> modeButtons;
     std::unique_ptr<juce::ParameterAttachment> modeAttachment;
@@ -162,6 +178,9 @@ private:
     std::unique_ptr<ui::FilePanel> filePanel; // standalone only
     std::unique_ptr<ui::TonePanel> tonePanel; // standalone only
     ui::HeaderLink aboutLink;
+    void parentHierarchyChanged() override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void toggleFullScreen();
     ui::AboutOverlay about { laf };
     juce::TooltipWindow tooltips { this, 600 };
     int lastVersion = -1;

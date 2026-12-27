@@ -96,7 +96,7 @@ void QualiaLookAndFeel::drawPopupMenuSectionHeader (juce::Graphics& g, const juc
 {
     g.setFont (Fonts::get().semibold (11.5f));
     g.setColour (palette.accentText);
-    g.drawFittedText (name.toUpperCase(), area.reduced (12, 0).withTrimmedTop (4), juce::Justification::bottomLeft, 1);
+    g.drawFittedText (name.toUpperCase(), area.reduced (12, 0).withTrimmedTop (4), juce::Justification::bottomLeft, 1, 1.0f);
 }
 
 void QualiaLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
@@ -124,7 +124,7 @@ void QualiaLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, 
     const bool on = b.getToggleState() || (bool) b.getProperties().getWithDefault ("accentFill", false);
     const bool warn = (bool) b.getProperties().getWithDefault ("warn", false);
     g.setColour (on ? (warn ? juce::Colours::white : juce::Colour (0xff0f1a14)) : palette.text.withAlpha (b.isEnabled() ? 1.0f : 0.4f));
-    g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (4, 0), juce::Justification::centred, 1);
+    g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (4, 0), juce::Justification::centred, 1, 1.0f);
 }
 
 void QualiaLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool)
@@ -148,7 +148,7 @@ void QualiaLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton&
     {
         g.setColour (palette.text);
         g.setFont (Fonts::get().regular (13.0f));
-        g.drawFittedText (b.getButtonText(), b.getLocalBounds().withTrimmedLeft ((int) s + 8), juce::Justification::centredLeft, 1);
+        g.drawFittedText (b.getButtonText(), b.getLocalBounds().withTrimmedLeft ((int) s + 8), juce::Justification::centredLeft, 1, 1.0f);
     }
 }
 
@@ -195,5 +195,24 @@ void QualiaLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int w, int h, 
 {
     g.setColour (t.hasKeyboardFocus (true) ? palette.accent : palette.panelEdge);
     g.drawRoundedRectangle (juce::Rectangle<float> (0.5f, 0.5f, (float) w - 1, (float) h - 1), 3.0f, 1.0f);
+}
+
+void QualiaLookAndFeel::drawLabel (juce::Graphics& g, juce::Label& label)
+{
+    g.fillAll (label.findColour (juce::Label::backgroundColourId));
+    const float alpha = label.isEnabled() ? 1.0f : 0.5f;
+    if (! label.isBeingEdited())
+    {
+        const juce::Font font (getLabelFont (label));
+        g.setColour (label.findColour (juce::Label::textColourId).withMultipliedAlpha (alpha));
+        g.setFont (font);
+        auto area = getLabelBorderSize (label).subtractedFrom (label.getLocalBounds());
+        g.drawFittedText (label.getText(), area, label.getJustificationType(),
+                          juce::jmax (1, (int) ((float) area.getHeight() / font.getHeight())), 1.0f);
+        g.setColour (label.findColour (juce::Label::outlineColourId).withMultipliedAlpha (alpha));
+    }
+    else if (label.isEnabled())
+        g.setColour (label.findColour (juce::Label::outlineColourId));
+    g.drawRect (label.getLocalBounds());
 }
 }

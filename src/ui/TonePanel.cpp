@@ -843,6 +843,6 @@ void TonePanel::paintSuggestion (int row, juce::Graphics& g, int w, int h, bool 
     }
     g.setFont (F.regular (12.0f));
     g.setColour (P.text);
-    g.drawFittedText (label, r, juce::Justification::topLeft, 2, 0.85f);
+    g.drawFittedText (label, r, juce::Justification::topLeft, 2, 1.0f);
 }
 }

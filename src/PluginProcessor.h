@@ -118,6 +118,8 @@ public:
 
     LockFreeFifo analyserIn { 1 << 17 }, analyserOut { 1 << 17 };
     std::array<std::atomic<float>, 2> peakIn {}, peakOut {};
+    std::array<std::atomic<float>, 2> sumSqIn {}, sumSqOut {}; // sum of squares since the meters last read them
+    std::atomic<int> sumSqCountIn { 0 }, sumSqCountOut { 0 };
     std::atomic<int> numChannelsActive { 2 };
     double getCurrentSampleRate() const { return currentRate.load(); }
 

@@ -102,6 +102,7 @@ public:
 
     void fillTextEditorBackground (juce::Graphics&, int w, int h, juce::TextEditor&) override;
     void drawTextEditorOutline (juce::Graphics&, int w, int h, juce::TextEditor&) override;
+    void drawLabel (juce::Graphics&, juce::Label&) override; // never squeezes text: cuts with an ellipsis instead
 
 private:
     Palette palette;

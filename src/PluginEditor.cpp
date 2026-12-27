@@ -27,16 +27,53 @@ void Card::paint (juce::Graphics& g)
 }
 
 // ---------------------------------------------------------------- Meters
+void MeterColumn::setMode (int m, float ref)
+{
+    mode = juce::jlimit (0, 2, m);
+    vuRef = ref;
+    holdIn = holdOut = -120.0f;
+    for (int c = 0; c < 2; ++c) lvIn[c] = lvOut[c] = -120.0f;
+    repaint();
+}
+
 void MeterColumn::update (QualiaEQProcessor& p)
 {
     channels = juce::jlimit (1, 2, p.numChannelsActive.load());
-    auto toDb = [] (float v) { return v > 1e-6f ? 20.0f * std::log10 (v) : -120.0f; };
+    const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    const double dt = lastTime > 0 ? juce::jlimit (0.001, 0.2, now - lastTime) : 1.0 / 30.0;
+    lastTime = now;
+    auto toDb = [] (double v) { return v > 1e-6 ? (float) (20.0 * std::log10 (v)) : -120.0f; };
+    const int nIn = p.sumSqCountIn.exchange (0), nOut = p.sumSqCountOut.exchange (0);
+    // RMS: 300 ms exponential integration of the mean square; VU: amplitude with a 65 ms time
+    // constant (99 % in 300 ms). Both sine-referenced, so a sine reads its peak level in dBFS.
+    const double kMs = 1.0 - std::exp (-dt / 0.300), kVu = 1.0 - std::exp (-dt / 0.065);
     for (int c = 0; c < 2; ++c)
     {
-        const float in = toDb (p.peakIn[(size_t) c].exchange (0.0f));
-        const float out = toDb (p.peakOut[(size_t) c].exchange (0.0f));
-        lvIn[c] = std::max (in, lvIn[c] - 1.5f);
-        lvOut[c] = std::max (out, lvOut[c] - 1.5f);
+        const double pkIn = p.peakIn[(size_t) c].exchange (0.0f), pkOut = p.peakOut[(size_t) c].exchange (0.0f);
+        const double sqIn = p.sumSqIn[(size_t) c].exchange (0.0f), sqOut = p.sumSqOut[(size_t) c].exchange (0.0f);
+        const double msNewIn = nIn > 0 ? sqIn / nIn : 0.0, msNewOut = nOut > 0 ? sqOut / nOut : 0.0;
+        float in, out;
+        if (mode == Peak)
+        {
+            in = toDb (pkIn);
+            out = toDb (pkOut);
+            lvIn[c] = std::max (in, lvIn[c] - 1.5f);
+            lvOut[c] = std::max (out, lvOut[c] - 1.5f);
+        }
+        else if (mode == Rms)
+        {
+            msIn[c] += (msNewIn - msIn[c]) * kMs;
+            msOut[c] += (msNewOut - msOut[c]) * kMs;
+            lvIn[c] = in = toDb (std::sqrt (2.0 * msIn[c]));
+            lvOut[c] = out = toDb (std::sqrt (2.0 * msOut[c]));
+        }
+        else
+        {
+            msIn[c] += (std::sqrt (2.0 * msNewIn) - msIn[c]) * kVu;
+            msOut[c] += (std::sqrt (2.0 * msNewOut) - msOut[c]) * kVu;
+            lvIn[c] = in = toDb (msIn[c]);
+            lvOut[c] = out = toDb (msOut[c]);
+        }
         holdIn = std::max (holdIn, in);
         holdOut = std::max (holdOut, out);
     }
@@ -53,9 +90,11 @@ void MeterColumn::paint (juce::Graphics& g)
     g.setColour (P.panelEdge);
     g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
 
-    auto area = r.reduced (8.0f).withTrimmedTop (22.0f).withTrimmedBottom (28.0f);
-    const float bw = 9.0f, gap = 3.0f, groupGap = 12.0f;
-    auto yFor = [&] (float db) { return juce::jmap (juce::jlimit (-60.0f, 0.0f, db), -60.0f, 0.0f, area.getBottom(), area.getY()); };
+    auto area = r.reduced (8.0f).withTrimmedTop (24.0f).withTrimmedBottom (30.0f);
+    const float bw = 8.0f, gap = 3.0f, labelGap = 26.0f;
+    const float lo = scaleMin(), hi = scaleMax();
+    auto yFor = [&] (float v) { return juce::jmap (juce::jlimit (lo, hi, v), lo, hi, area.getBottom(), area.getY()); };
+    const float hot = mode == Vu ? 0.0f : -0.1f; // red above 0 VU / at full scale
 
     auto drawGroup = [&] (float x, const float* lv, float hold, const juce::String& name)
     {
@@ -64,33 +103,50 @@ void MeterColumn::paint (juce::Graphics& g)
             auto bar = juce::Rectangle<float> (x + c * (bw + gap), area.getY(), bw, area.getHeight());
             g.setColour (P.meterBg);
             g.fillRoundedRectangle (bar, 2.0f);
-            const float y = yFor (lv[c]);
-            auto fill = bar.withTop (y);
-            g.setGradientFill (juce::ColourGradient (P.warn, 0, yFor (0.0f), P.accent, 0, yFor (-12.0f), false));
-            g.fillRoundedRectangle (fill, 2.0f);
+            const float y = yFor (reading (lv[c]));
+            if (lv[c] > -119.0f)
+            {
+                auto fill = bar.withTop (y);
+                if (mode == Vu)
+                    g.setGradientFill (juce::ColourGradient (P.error, 0, yFor (0.5f), P.accent, 0, yFor (-1.0f), false));
+                else
+                    g.setGradientFill (juce::ColourGradient (P.warn, 0, yFor (0.0f), P.accent, 0, yFor (-12.0f), false));
+                g.fillRoundedRectangle (fill, 2.0f);
+            }
         }
         const float gw = channels * bw + (channels - 1) * gap;
         g.setColour (P.textDim);
-        g.setFont (F.semibold (10.0f));
-        g.drawText (name, juce::Rectangle<float> (x - 6, r.getY() + 6, gw + 12, 14), juce::Justification::centred);
-        g.setColour (hold > -0.1f ? P.warn : P.text);
-        g.setFont (F.regular (10.0f));
-        g.drawText (hold <= -119.0f ? "-inf" : (hold > 0.0f ? "+" : "") + juce::String (std::min (hold, 99.9f), 1), juce::Rectangle<float> (x - 8, area.getBottom() + 6, gw + 16, 14), juce::Justification::centred);
+        g.setFont (F.semibold (10.5f));
+        g.drawText (name, juce::Rectangle<float> (x - 8, r.getY() + 6, gw + 16, 14), juce::Justification::centred);
+        const float v = reading (hold);
+        g.setColour (v > hot ? P.warn : P.text);
+        g.setFont (F.regular (10.5f));
+        g.drawText (hold <= -119.0f ? "-inf" : (v > 0.0f ? "+" : "") + juce::String (std::min (v, 99.9f), 1),
+                    juce::Rectangle<float> (x - 10, area.getBottom() + 8, gw + 20, 14), juce::Justification::centred);
     };
 
     const float groupW = channels * bw + (channels - 1) * gap;
-    const float total = groupW * 2 + groupGap;
+    const float total = groupW * 2 + labelGap;
     const float x0 = r.getCentreX() - total * 0.5f;
     drawGroup (x0, lvIn, holdIn, "IN");
-    drawGroup (x0 + groupW + groupGap, lvOut, holdOut, "OUT");
+    drawGroup (x0 + groupW + labelGap, lvOut, holdOut, "OUT");
 
-    g.setColour (P.textDim.withAlpha (0.6f));
-    g.setFont (F.regular (9.0f));
-    for (float db : { 0.0f, -6.0f, -12.0f, -24.0f, -36.0f, -48.0f })
+    // scale between the groups
+    g.setFont (F.regular (9.5f));
+    std::vector<float> ticks;
+    if (mode == Vu) ticks = { 3, 0, -3, -5, -7, -10, -20 };
+    else            ticks = { 0, -6, -12, -18, -24, -36, -48, -60 };
+    const float lx = x0 + groupW, lw = labelGap;
+    for (float t : ticks)
     {
-        const float y = yFor (db);
-        g.drawHorizontalLine ((int) y, x0 + groupW + 1, x0 + groupW + groupGap - 1);
+        const float y = yFor (t);
+        g.setColour (mode == Vu && t > 0 ? P.error : P.textDim);
+        g.drawText ((t > 0 ? "+" : "") + juce::String ((int) t), juce::Rectangle<float> (lx, y - 6.0f, lw, 12.0f), juce::Justification::centred);
     }
+    g.setColour (P.textDim);
+    g.setFont (F.regular (9.5f));
+    const juce::String unit = mode == Vu ? juce::String ("VU ") + juce::String ((int) vuRef) : (mode == Rms ? juce::String ("RMS dBFS") : juce::String ("dBFS"));
+    g.drawText (unit, juce::Rectangle<float> (r.getX(), area.getBottom() + 22, r.getWidth(), 12), juce::Justification::centred);
 }
 
 // ---------------------------------------------------------------- Net table
@@ -399,6 +455,29 @@ QualiaEQEditor::QualiaEQEditor (QualiaEQProcessor& p) : AudioProcessorEditor (p)
 
     addAndMakeVisible (display);
     addAndMakeVisible (meters);
+    meters.setTooltip ("Click to reset the hold values");
+    addAndMakeVisible (meterCard);
+    {
+        int idx = 0;
+        for (auto* b : { &meterPeak, &meterRms, &meterVu })
+        {
+            b->setClickingTogglesState (false);
+            b->onClick = [this, idx] { setMeterMode (idx, true); };
+            meterCard.addAndMakeVisible (*b);
+            ++idx;
+        }
+        meterPeak.setTooltip ("Sample peak, dBFS");
+        meterRms.setTooltip ("RMS over 300 ms, dBFS (AES17: a full-scale sine reads 0 dBFS)");
+        meterVu.setTooltip ("VU ballistics (99 % in 300 ms), sine-calibrated; 0 VU at the level below");
+        vuRefLabel.setText ("0 VU, dBFS", juce::dontSendNotification);
+        vuRefLabel.setFont (ui::Fonts::get().regular (11.5f));
+        meterCard.addAndMakeVisible (vuRefLabel);
+        for (int db : { -12, -14, -16, -18, -20, -22, -24 })
+            vuRefBox.addItem (juce::String (db), 100 + db);
+        vuRefBox.setTooltip ("Digital level that reads 0 VU (sine)");
+        vuRefBox.onChange = [this] { setMeterMode (meters.getMode(), true); };
+        meterCard.addAndMakeVisible (vuRefBox);
+    }
     aboutLink.setTooltip ("About QualiaEQ");
     aboutLink.onClick = [this] { about.setVisible (true); about.toFront (true); about.grabKeyboardFocus(); };
     addAndMakeVisible (aboutLink);
@@ -484,7 +563,8 @@ QualiaEQEditor::QualiaEQEditor (QualiaEQProcessor& p) : AudioProcessorEditor (p)
     curveCard.addAndMakeVisible (swapButton);
     summary.setFont (ui::Fonts::get().semibold (13.0f));
     infoLine.setFont (ui::Fonts::get().regular (11.5f));
-    summary.setMinimumHorizontalScale (0.8f);
+    summary.setMinimumHorizontalScale (1.0f);
+    summary.setJustificationType (juce::Justification::topLeft);
     curveCard.addAndMakeVisible (summary);
     curveCard.addAndMakeVisible (infoLine);
 
@@ -512,7 +592,8 @@ QualiaEQEditor::QualiaEQEditor (QualiaEQProcessor& p) : AudioProcessorEditor (p)
         outCard.addAndMakeVisible (*l);
     }
     infraNote.setFont (ui::Fonts::get().regular (11.0f));
-    infraNote.setMinimumHorizontalScale (0.7f);
+    infraNote.setMinimumHorizontalScale (1.0f);
+    infraNote.setJustificationType (juce::Justification::topLeft);
     outCard.addAndMakeVisible (infraNote);
     for (auto* s : { &infraSlider, &gainSlider })
     {
@@ -542,15 +623,56 @@ QualiaEQEditor::QualiaEQEditor (QualiaEQProcessor& p) : AudioProcessorEditor (p)
     }
 
     loadAnalyserSettings();
+    vuRefBox.setSelectedId (100 + juce::jlimit (-24, -12, (int) proc.uiState.getProperty ("vuRef", -18)), juce::dontSendNotification);
+    setMeterMode ((int) proc.uiState.getProperty ("meterMode", 0), false);
     applyTheme (dark);
     showTab (appliedBox.getSelectedItemIndex() == customCurveIndex() || wantedBox.getSelectedItemIndex() == customCurveIndex() ? 1 : 0);
 
     setResizable (true, true);
     const int extra = filePanel ? 262 : 0;
-    setResizeLimits (1180, 660 + extra, 2400, 1500 + extra);
-    setSize (1240, 740 + extra);
+    // below this size text would have to shrink or be cut: the window stops there instead
+    setResizeLimits (1280, 700 + extra, 8000, 5000);
+    setSize (1320, 760 + extra);
     setWantsKeyboardFocus (filePanel != nullptr);
     startTimerHz (30);
+}
+
+void QualiaEQEditor::setMeterMode (int mode, bool save)
+{
+    mode = juce::jlimit (0, 2, mode);
+    const int ref = vuRefBox.getSelectedId() > 0 ? vuRefBox.getSelectedId() - 100 : -18;
+    meters.setMode (mode, (float) ref);
+    meterPeak.setToggleState (mode == 0, juce::dontSendNotification);
+    meterRms.setToggleState (mode == 1, juce::dontSendNotification);
+    meterVu.setToggleState (mode == 2, juce::dontSendNotification);
+    vuRefLabel.setEnabled (mode == 2);
+    vuRefBox.setEnabled (mode == 2);
+    if (save)
+    {
+        proc.uiState.setProperty ("meterMode", mode, nullptr);
+        proc.uiState.setProperty ("vuRef", ref, nullptr);
+    }
+}
+
+// Standalone: maximise button in the title bar (double-click on the title bar toggles it);
+// double-click on the QualiaEQ header bar does the same.
+void QualiaEQEditor::parentHierarchyChanged()
+{
+    if (filePanel == nullptr) return;
+    if (auto* w = findParentComponentOfClass<juce::DocumentWindow>())
+        if (w->getMaximiseButton() == nullptr)
+            w->setTitleBarButtonsRequired (juce::DocumentWindow::allButtons, false);
+}
+
+void QualiaEQEditor::toggleFullScreen()
+{
+    if (auto* w = findParentComponentOfClass<juce::ResizableWindow>())
+        w->setFullScreen (! w->isFullScreen());
+}
+
+void QualiaEQEditor::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (filePanel != nullptr && e.getPosition().y < 52) toggleFullScreen();
 }
 
 QualiaEQEditor::~QualiaEQEditor()
@@ -794,13 +916,26 @@ void QualiaEQEditor::resized()
         r.removeFromTop (10);
         tonePanel->setBounds (r);
     }
-    meters.setBounds (r.removeFromRight (76));
+    auto meterCol = r.removeFromRight (84);
     r.removeFromRight (10);
     auto bottom = r.removeFromBottom (214);
     r.removeFromBottom (10);
     display.setBounds (r);
+    meters.setBounds (meterCol.withTop (r.getY()).withBottom (r.getBottom()));
+    meterCard.setBounds (meterCol.withTop (bottom.getY()).withBottom (bottom.getBottom()));
+    {
+        auto m = meterCard.getLocalBounds().reduced (8, 0).withTrimmedTop (32).withTrimmedBottom (10);
+        for (auto* b : { &meterPeak, &meterRms, &meterVu })
+        {
+            b->setBounds (m.removeFromTop (26));
+            m.removeFromTop (4);
+        }
+        m.removeFromTop (6);
+        vuRefLabel.setBounds (m.removeFromTop (16));
+        vuRefBox.setBounds (m.removeFromTop (26));
+    }
 
-    const int curveW = juce::jlimit (310, 440, (int) (bottom.getWidth() * 0.29));
+    const int curveW = juce::jlimit (380, 470, (int) (bottom.getWidth() * 0.32));
     curveCard.setBounds (bottom.removeFromLeft (curveW));
     bottom.removeFromLeft (10);
     outCard.setBounds (bottom.removeFromRight (226));
@@ -819,7 +954,7 @@ void QualiaEQEditor::resized()
         c.removeFromTop (2);
         wantedBox.setBounds (c.removeFromTop (28));
         c.removeFromTop (8);
-        summary.setBounds (c.removeFromTop (18));
+        summary.setBounds (c.removeFromTop (34));
         infoLine.setBounds (c.removeFromTop (18));
     }
     // time constant card
@@ -836,8 +971,8 @@ void QualiaEQEditor::resized()
         auto c = outCard.content();
         infraLabel.setBounds (c.removeFromTop (16));
         infraSlider.setBounds (c.removeFromTop (28));
-        infraNote.setBounds (c.removeFromTop (16));
-        c.removeFromTop (14);
+        infraNote.setBounds (c.removeFromTop (30)); // two lines
+        c.removeFromTop (6);
         gainLabel.setBounds (c.removeFromTop (16));
         gainSlider.setBounds (c.removeFromTop (28));
     }

@@ -96,7 +96,7 @@ The standalone `QualiaEQ.exe` does real-time processing like the plugin (live in
     The status line reports the peak level and any clipped samples.
   - BWF metadata of the source is always kept. With **BWF history** ticked (default), the processing is appended
     as a new BWF coding-history line, e.g.
-    `A=PCM,F=96000,W=24,M=stereo,T=QualiaEQ 1.0.0-rc.3; decode CD / DAT emphasis 50/15 us; tau R15.00us F50.00us`
+    `A=PCM,F=96000,W=24,M=stereo,T=QualiaEQ 1.0.0-rc.4; decode CD / DAT emphasis 50/15 us; tau R15.00us F50.00us`
   - Naming: **prefix** or **suffix**, an optional free text (default `QEQ`), the operation and curves
     (`dec-CDemph5015`, `enc-RIAA`, `RIAA-to-Columbia78`, custom curves as `Custom-R15-F50`), and optionally the channel
     mode and gain. Example: `Track 01_QEQ_dec-CDemph5015.wav`. Existing files are never overwritten (`_2`, `_3`, ...
@@ -132,6 +132,15 @@ The suggestions are ranked by the remaining rms error:
 azimuth, head wear or contact), large L-R phase at HF, and an L/R level difference on the reference tone.
 Line-up oscillators on recorders and desks were rarely precise, so a few % off nominal is normal: the offset is
 shown for information and does not change the fit. Tape speed is not measured here.
+
+## Meters and window
+
+The meters show input and output in one of three modes, chosen under METER: sample peak (dBFS), RMS
+(300 ms, AES17: a full-scale sine reads 0 dBFS) or VU (sine-calibrated, 99 % in 300 ms, 0 VU at a chosen
+dBFS level, -18 by default). Click the meters to reset the hold values.
+The window can be resized but not below the size where text would have to shrink or be cut. In the
+standalone app the title bar has a maximise button, and a double-click on the title bar or on the
+QualiaEQ header toggles full screen.
 
 ## Accuracy and latency
 

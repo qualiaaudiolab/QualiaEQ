@@ -393,6 +393,7 @@ int main (int argc, char** argv)
         p->transport.setPosition (0.8);
     }
     std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
+    if (auto* ws = std::getenv ("QEQ_W")) ed->setSize (juce::String (ws).getIntValue(), std::getenv ("QEQ_H") ? juce::String (std::getenv ("QEQ_H")).getIntValue() : ed->getHeight());
     auto clickTheme = [&]
     {
         for (auto* c : ed->getChildren())
